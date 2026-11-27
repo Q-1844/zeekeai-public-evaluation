@@ -353,23 +353,9 @@ async function refresh() {
 }
 
 function updateSelection() {
-  const preset = $("preset-link");
-  preset.hidden = selected.size === 0;
+  $("preset-link").hidden = selected.size === 0;
   $("model-count").textContent = selected.size ? `已选 ${selected.size} 项` : "可多选";
-  $("model-note").textContent = selected.size ? "在 GitHub 补充提示词并确认公开。" : "也可以直接在任务表单里选择。";
-  if (!selected.size) return;
-  const url = new URL(GITHUB + "/issues/new");
-  const chosen = [...MODELS].filter(([id]) => selected.has(id)).map(([id, brand]) => `${brand} · ${id}`).join(", ");
-  url.searchParams.set("title", "[公开评测] ");
-  url.searchParams.set("body", [
-    "### 执行方式", "仅保存，手动执行",
-    "### 公开确认", "- [ ] 我确认提示词、参考文件和模型回复均可公开",
-    "### 模型", chosen,
-    "### 最早执行时间", "_No response_",
-    "### 参考文件", "_No response_",
-    "### 原始提示词", ""
-  ].join("\n\n"));
-  preset.href = url.href;
+  $("model-note").textContent = selected.size ? "选好的模型会带入任务表单。" : "填写任务时也可以选择。";
 }
 
 function markNavigation() {
@@ -401,6 +387,7 @@ for (const item of document.querySelectorAll("[data-filter]")) {
   });
 }
 window.addEventListener("hashchange", markNavigation);
+document.addEventListener("zeeke-task-created", refresh);
 $("refresh").addEventListener("click", refresh);
 markNavigation();
 void refresh();

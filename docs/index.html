@@ -9,7 +9,9 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; connect-src https://api.github.com; img-src 'self' data:; base-uri 'none'; form-action 'none'">
   <title>ZEEKEAI · 评测工作台</title>
   <link rel="stylesheet" href="./dashboard.css?v=3">
-  <script src="./dashboard.js?v=3" type="module"></script>
+  <script src="./dashboard.js?v=4" type="module"></script>
+  <link rel="stylesheet" href="./task-form.css?v=1">
+  <script src="./task-form.js?v=1" type="module"></script>
 </head>
 <body>
   <a class="skip" href="#overview">跳到工作台</a>
@@ -48,9 +50,9 @@
           <div class="signal-pattern" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
           <div class="launch-content">
             <h2>开始一次评测</h2>
-            <p>选择模型，前往 GitHub 填写提示词和执行时间。<br class="wide-break">参考资料可先上传，再把文件路径填入表单。</p>
+            <p>在工作台填写模型、提示词、资料和执行时间。<br class="wide-break">任务会提交到公开评测仓库。</p>
             <div class="launch-actions">
-              <a class="button bright" data-new-task href="https://github.com/Q-1844/zeekeai-public-evaluation/issues/new?template=zeeke-evaluation.yml" target="_blank" rel="noreferrer">打开任务表单 <span aria-hidden="true">↗</span></a>
+              <a class="button bright" data-new-task href="https://github.com/Q-1844/zeekeai-public-evaluation/issues/new?template=zeeke-evaluation.yml" target="_blank" rel="noreferrer">填写评测任务 <span aria-hidden="true">→</span></a>
               <a class="button outline-light" id="upload-link" href="https://github.com/Q-1844/zeekeai-public-evaluation/upload/main/evaluation-inputs" target="_blank" rel="noreferrer">上传资料 <span aria-hidden="true">↑</span></a>
             </div>
           </div>
@@ -69,8 +71,8 @@
             <button type="button" class="model" data-model="deepseek-v4.1-flash" aria-pressed="false"><span class="monogram deepseek" aria-hidden="true">D</span><span><strong>DeepSeek</strong><small>deepseek-v4.1-flash</small></span></button>
           </div>
           <div class="model-footer">
-            <p class="model-note" id="model-note">也可以直接在任务表单里选择。</p>
-            <a class="text-link" id="preset-link" href="https://github.com/Q-1844/zeekeai-public-evaluation/issues/new" target="_blank" rel="noreferrer" hidden>使用预选 <span aria-hidden="true">↗</span></a>
+            <p class="model-note" id="model-note">填写任务时也可以选择。</p>
+            <a class="text-link" id="preset-link" data-new-task href="https://github.com/Q-1844/zeekeai-public-evaluation/issues/new?template=zeeke-evaluation.yml" target="_blank" rel="noreferrer" hidden>使用预选 <span aria-hidden="true">↗</span></a>
           </div>
         </div>
       </section>
@@ -131,8 +133,89 @@
         <span><span class="status-dot"></span>提示词、参考文件及评测结果均为公开内容。</span>
         <a href="https://github.com/Q-1844/zeekeai-public-evaluation#readme" target="_blank" rel="noreferrer">使用说明 <span aria-hidden="true">↗</span></a>
       </footer>
-      <noscript><p class="notice">启用 JavaScript 可查看公开记录。创建和运行任务仍可使用上方 GitHub 链接。</p></noscript>
+      <noscript><p class="notice">启用 JavaScript 可填写任务和查看公开记录。也可以使用上方 GitHub 链接。</p></noscript>
     </main>
   </div>
+  <dialog id="task-dialog" class="task-dialog" aria-labelledby="task-title">
+    <form id="task-form" autocomplete="off" novalidate>
+      <header class="task-header">
+        <div><h2 id="task-title">新建评测任务</h2><p>提交后，任务正文和结果将在公开仓库可见。</p></div>
+        <button type="button" id="task-close" class="task-close" aria-label="关闭任务表单">×</button>
+      </header>
+      <div class="task-body">
+        <div class="task-columns">
+          <div class="task-primary">
+            <label class="task-field" for="task-name">任务名称
+              <input id="task-name" required maxlength="120" placeholder="例如：长文摘要对比">
+            </label>
+            <label class="task-field" for="task-prompt">原始提示词
+              <textarea id="task-prompt" required rows="8" maxlength="64000" placeholder="填写要发送给模型的完整内容…"></textarea>
+            </label>
+          </div>
+          <div class="task-settings">
+            <fieldset class="task-group">
+              <legend>评测模型 <span id="task-model-count">可多选</span></legend>
+              <div class="task-models" id="task-models">
+                <label><input type="checkbox" value="gemini-4-argon"><span>Gemini</span></label>
+                <label><input type="checkbox" value="glm-5.3"><span>GLM</span></label>
+                <label><input type="checkbox" value="kimi-k3.1-pro"><span>Kimi</span></label>
+                <label><input type="checkbox" value="qwen3.8-max"><span>Qwen</span></label>
+                <label><input type="checkbox" value="deepseek-v4.1-flash"><span>DeepSeek</span></label>
+              </div>
+            </fieldset>
+            <div class="task-field">
+              <div class="task-label-row">
+                <label for="task-files">参考资料 <small>可选</small></label>
+                <a href="https://github.com/Q-1844/zeekeai-public-evaluation/upload/main/evaluation-inputs" target="_blank" rel="noreferrer" class="text-link">上传新资料 ↗</a>
+              </div>
+              <textarea id="task-files" rows="2" maxlength="1600" placeholder="evaluation-inputs/资料.txt" aria-describedby="task-files-hint"></textarea>
+              <div class="task-label-row">
+                <small id="task-files-hint">仓库路径每行一个，最多 3 个。</small>
+                <button type="button" id="browse-files" class="task-text-button">浏览已有资料</button>
+              </div>
+              <div class="task-file-list" id="task-file-list" hidden aria-label="已有资料"></div>
+            </div>
+            <label class="task-field" for="task-mode">执行方式
+              <select id="task-mode">
+                <option value="manual">仅保存，手动执行</option>
+                <option value="immediate">提交后立即执行</option>
+                <option value="scheduled">加入定时队列</option>
+              </select>
+            </label>
+            <label class="task-field" id="task-time-field" for="task-time" hidden>最早执行时间 <small>北京时间</small>
+              <input id="task-time" type="datetime-local" step="60">
+              <small>留空表示下次检查时可领取。</small>
+            </label>
+          </div>
+        </div>
+        <label class="task-consent"><input type="checkbox" id="task-consent" required><span>我确认提示词、参考文件和模型回复均可公开</span></label>
+        <section class="task-auth" id="task-auth" hidden aria-labelledby="task-auth-title">
+          <div class="task-label-row"><h3 id="task-auth-title">用 GitHub 令牌直接提交</h3>
+            <a class="text-link" href="https://github.com/settings/personal-access-tokens/new?name=ZEEKEAI+Issue+submission&amp;target_name=Q-1844&amp;expires_in=7&amp;issues=write" target="_blank" rel="noreferrer">创建令牌 ↗</a>
+          </div>
+          <p>选择当前评测仓库，仅授予 Issues 的读写权限。令牌只用于本次提交。</p>
+          <label class="task-field" for="task-token">细粒度访问令牌
+            <input id="task-token" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" placeholder="github_pat_…">
+          </label>
+        </section>
+        <section class="task-auth" id="task-long" hidden aria-label="长草稿">
+          <p>草稿较长。请复制完整正文，在 GitHub 粘贴后提交。</p>
+          <textarea id="task-long-body" rows="3" readonly aria-label="完整任务正文"></textarea>
+          <div class="task-long-actions">
+            <button type="button" class="button subtle" id="copy-task">复制正文</button>
+            <a id="github-long" class="button subtle" href="https://github.com/Q-1844/zeekeai-public-evaluation/issues/new" target="_blank" rel="noreferrer">打开 GitHub ↗</a>
+          </div>
+        </section>
+        <div class="task-feedback" id="task-feedback" role="status" aria-live="polite" hidden></div>
+      </div>
+      <footer class="task-footer">
+        <a href="https://github.com/Q-1844/zeekeai-public-evaluation/issues/new?template=zeeke-evaluation.yml" target="_blank" rel="noreferrer" class="text-link">原生表单 ↗</a>
+        <div>
+          <a id="github-submit" class="button subtle" href="https://github.com/Q-1844/zeekeai-public-evaluation/issues/new" target="_blank" rel="noreferrer">去 GitHub 确认 ↗</a>
+          <button type="button" id="direct-submit" class="button dark">直接提交</button>
+        </div>
+      </footer>
+    </form>
+  </dialog>
 </body>
 </html>

@@ -1,7 +1,8 @@
 # ZEEKEAI 公开评测
 
 **[打开中文评测工作台](https://q-1844.github.io/zeekeai-public-evaluation/)**。工作台集中显示队列、运行阶段和公开结果。
-可直接打开 GitHub 表单，也可预选模型后打开 GitHub 任务草稿，再填标题、提示词并勾选公开确认。
+点击「新建任务」即可在工作台填写名称、提示词、模型、资料路径和执行时间。之后可以直接提交 Issue，或把完整草稿交给 GitHub 最后确认。
+对于超长草稿，工作台可以复制完整正文，再进入 GitHub 粘贴。
 发布后的结果指标通过独立展示索引同步。
 
 使用 GitHub Issues 填表、标准 Linux Actions 运行本仓库的兼容性和模型评测，在 Releases 下载 Markdown、JSON 与 ZIP。使用手机或电脑浏览器即可操作。
@@ -19,6 +20,13 @@
 ## 首次配置
 
 在 [Actions Secrets](https://github.com/Q-1844/zeekeai-public-evaluation/settings/secrets/actions) 创建 `ZEEKEAI_USERNAME` 和 `ZEEKEAI_PASSWORD`。GitHub Secrets 与仓库绑定。登录凭证只在真实执行的步骤注入，任务、日志和结果中均不记录登录资料。模拟验收无需这些 Secrets。
+
+## 在工作台直接提交
+
+1. 使用所有者账号 Q-1844 [创建短期细粒度令牌](https://github.com/settings/personal-access-tokens/new?name=ZEEKEAI+Issue+submission&target_name=Q-1844&expires_in=7&issues=write)。
+2. 在 Repository access 选择 Only select repositories，只选 `zeekeai-public-evaluation`。仓库权限只需 Issues 的 Read and write，并保留 GitHub 默认的 Metadata 只读。
+3. 在工作台填写公开任务，选择「直接提交」。将令牌粘贴到本次提交的输入栏后确认。工作台以 GitHub API 核对所有者身份，令牌只在两次认证请求中使用。
+4. 无令牌时选择「去 GitHub 确认」。两种方式都会创建同一格式的 Issue，后续执行和计费遵循同一评测流程。
 
 ## 提交和执行
 
