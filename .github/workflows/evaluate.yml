@@ -1,0 +1,106 @@
+name: ZEEKEAI 公开评测
+on:
+  issues:
+    types: [opened, edited]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "运行方式。issue=指定任务，due=到时队列，acceptance=站点实测，fixture=零点数流程验收"
+        type: choice
+        options: [issue, due, acceptance, fixture]
+        default: issue
+        required: true
+      issue_number:
+        description: "指定任务的 Issue 编号（例如 12，不带 #）"
+        type: string
+        required: false
+      max_tasks:
+        description: "到时队列本次最多领取几项（1 至 3，默认 1）"
+        type: number
+        required: false
+        default: 1
+      confirm:
+        description: "确认所选任务与回复可公开。真实测试可能使用 ZEEKEAI 账户现有点数。"
+        type: boolean
+        required: true
+        default: false
+# 待用户确认频率和服务条款后，在 on 内启用以下调度。
+#   schedule:
+#     - cron: '17 0,8,16 * * *'
+#       timezone: Asia/Shanghai
+permissions:
+  contents: write
+  issues: write
+concurrency:
+  group: zeekeai-public-account
+  queue: max
+jobs:
+  evaluate:
+    if: >-
+      github.repository == 'Q-1844/zeekeai-public-evaluation' &&
+      github.event.repository.id == 1474567889 &&
+      github.event.repository.private == false &&
+      github.repository_owner_id == '224496659' &&
+      github.actor_id == '224496659' &&
+      github.actor == 'Q-1844' &&
+      github.triggering_actor == 'Q-1844' &&
+      github.ref_name == github.event.repository.default_branch &&
+      (
+        (github.event_name == 'workflow_dispatch' && inputs.confirm) ||
+        (github.event_name == 'schedule' && vars.ZEEKE_PUBLIC_SCHEDULE == 'true') ||
+        (
+          github.event_name == 'issues' && vars.ZEEKE_PUBLIC_AUTO_START != 'false' &&
+          github.event.issue.user.id == 224496659 &&
+          github.event.issue.state == 'open' && startsWith(github.event.issue.title, '[公开评测] ') &&
+          startsWith(github.event.issue.body, format('### 执行方式{0}{0}提交后立即执行', fromJSON('"\n"'))) &&
+          (
+            github.event.action == 'opened' ||
+            (
+              github.event.action == 'edited' && github.event.changes.body.from != null &&
+              !startsWith(github.event.changes.body.from, format('### 执行方式{0}{0}提交后立即执行', fromJSON('"\n"')))
+            )
+          )
+        )
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 175
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Read owner-authorized public queue
+        id: queue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DISPATCH_MODE: ${{ inputs.mode }}
+          DISPATCH_ISSUE: ${{ inputs.issue_number }}
+          DISPATCH_LIMIT: ${{ inputs.max_tasks }}
+          EVENT_ISSUE: ${{ github.event.issue.number }}
+          LIVE_CONFIGURED: ${{ secrets.ZEEKEAI_USERNAME != '' && secrets.ZEEKEAI_PASSWORD != '' }}
+        run: python3 -m evaluation.github_native prepare
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        if: steps.queue.outputs.ready == 'true'
+        with:
+          python-version: '3.12'
+      - name: Install browser and pinned dependencies
+        if: steps.queue.outputs.ready == 'true'
+        run: |
+          python -m pip install -r requirements.txt
+          python -m playwright install --with-deps chromium --only-shell
+      - name: Run credential-free browser fixture
+        if: steps.queue.outputs.ready == 'true' && steps.queue.outputs.fixture == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -m evaluation.github_native execute
+      - name: Run selected ZEEKEAI tasks
+        if: steps.queue.outputs.ready == 'true' && steps.queue.outputs.fixture == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ZEEKEAI_USERNAME: ${{ secrets.ZEEKEAI_USERNAME }}
+          ZEEKEAI_PASSWORD: ${{ secrets.ZEEKEAI_PASSWORD }}
+        run: python -m evaluation.github_native execute
+      - name: Publish verified public result downloads
+        if: always() && steps.queue.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -m evaluation.github_native finalize

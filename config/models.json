@@ -1,0 +1,33 @@
+{
+  "models": {
+    "deepseek-v4.1-flash": {
+      "brand": "DeepSeek",
+      "web_search": true
+    },
+    "glm-5.3": {
+      "brand": "智谱GLM",
+      "web_search": true
+    },
+    "qwen3.8-max": {
+      "brand": "通义千问",
+      "web_search": true
+    },
+    "kimi-k3.1-pro": {
+      "brand": "Kimi",
+      "web_search": false
+    },
+    "gemini-4-argon": {
+      "brand": "Gemini",
+      "web_search": false
+    }
+  },
+  "profiles": {
+    "preferred": [
+      "deepseek-v4.1-flash",
+      "glm-5.3",
+      "qwen3.8-max",
+      "kimi-k3.1-pro",
+      "gemini-4-argon"
+    ]
+  }
+}

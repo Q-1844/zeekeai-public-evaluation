@@ -1,0 +1,40 @@
+# ZEEKEAI 公开评测
+
+使用 GitHub Issues 填表、标准 Linux Actions 运行本仓库的兼容性和模型评测，在 Releases 下载 Markdown、JSON 与 ZIP。使用手机或电脑浏览器即可操作。
+
+**这里的 Issues、仓库文件、评测结果和 Actions 日志均公开。仅使用可公开的软件测试材料。账号密码只填入仓库的 Actions Secrets。**
+
+| 操作 | 入口 |
+| --- | --- |
+| 新建任务 | [中文 Issue 表单](https://github.com/Q-1844/zeekeai-public-evaluation/issues/new?template=zeeke-evaluation.yml) |
+| 上传参考文件 | [上传到 evaluation-inputs](https://github.com/Q-1844/zeekeai-public-evaluation/upload/main/evaluation-inputs) |
+| 查看和调整待执行任务 | [Issues](https://github.com/Q-1844/zeekeai-public-evaluation/issues) |
+| 手动运行、查看记录 | [ZEEKEAI 公开评测 Actions](https://github.com/Q-1844/zeekeai-public-evaluation/actions/workflows/evaluate.yml) |
+| 下载公开结果 | [Releases](https://github.com/Q-1844/zeekeai-public-evaluation/releases) |
+
+## 首次配置
+
+在 [Actions Secrets](https://github.com/Q-1844/zeekeai-public-evaluation/settings/secrets/actions) 创建 `ZEEKEAI_USERNAME` 和 `ZEEKEAI_PASSWORD`。GitHub Secrets 与仓库绑定。登录凭证只在真实执行的步骤注入，任务、日志和结果中均不记录登录资料。模拟验收无需这些 Secrets。
+
+## 提交和执行
+
+1. 打开任务表单，保留标题前缀 `[公开评测]`。填写提示词并确认所有输入和输出可公开。可多选 Gemini、GLM、Kimi、Qwen、DeepSeek 的五个指定型号。
+2. 如需参考资料，先上传到 `evaluation-inputs/`，在表单填写相对路径，每行一个。最多三个，单个至多 8 MiB，合计不超过 16 MiB。上传的文件和后续 Git 历史都可被访问。
+3. 选「提交后立即执行」会触发运行。选「仅保存，手动执行」先创建任务，再到 Actions 选 `mode=issue`，输入 Issue 编号并勾选 `confirm`。仅仓库所有者可以触发真实对话，第三方发帖、评论或提交 PR 不会启动真实任务。
+4. 选「定时队列」可填北京时间 `YYYY-MM-DD HH:MM` 作为最早可领时间。留空表示下次检查时可领。Actions 的 `mode=due` 可手动执行 1 至 3 项到期任务。尚未领取的任务可在 Issue 编辑或关闭取消。
+5. 已领取任务记录在 Issue 评论。若中断或点数待核对，先在 ZEEKEAI 核对，再关闭该 Issue 以继续其他任务。已领取的 Issue 不会重发。
+6. 完成后从 Issue 评论或 Releases 下载 Markdown、JSON、ZIP。ZIP 分任务保存原始提示词、回复和记录，JSON 含参考文件哈希、响应耗时和站点显示的实际点数。模拟结果中的 0 点来自测试夹具。
+
+## 验收与长期调度
+
+Actions 手动模式 `fixture` 在真实的 GitHub 公开仓库创建验收 Issue，并用网络隔离的合成页面验证附件、长回复、Markdown 和公开下载。它使用 0 个 ZEEKEAI 点数。`acceptance` 使用真实站点，但只发送一条合成 DeepSeek 任务，并检查独立附件标记、回复尾标和原生 Markdown。它使用账户已有的点数。
+
+默认没有 cron。确认适合长期运行后，才在工作流启用北京时间 00:17、08:17、16:17 的计划触发，并设置 `ZEEKE_PUBLIC_SCHEDULE=true`。空队列跳过浏览器和依赖安装。暂停提交即运行可设置 `ZEEKE_PUBLIC_AUTO_START=false`。
+
+## 免费资源和使用条款
+
+工作流固定使用公开仓库的标准 GitHub 托管 Linux runner。结果通过 Releases 的三个小文件交付，每个上限 8 MiB。工作流没有配置 Actions 制品存储、缓存、Git LFS、付费或自托管运行器。Actions 账户预算可在 GitHub 账单中设置达到限额时停止使用，取决于账号和预算范围。本项目不修改账号预算或给 ZEEKEAI 充值。
+
+公开 Actions 仅用于本仓库相关的软件兼容性和模型评测。常规测试应控制请求规模和频率，遵守 GitHub Actions 附加条款及 ZEEKEAI 协议。
+
+[GitHub 标准运行器计费](https://docs.github.com/en/actions/concepts/billing-and-usage) · [Releases 存储](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases) · [支出预算](https://docs.github.com/en/billing/how-tos/set-up-budgets) · [GitHub Actions 附加条款](https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features) · [ZEEKEAI 用户协议](https://zeekeai.com/terms)

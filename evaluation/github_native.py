@@ -1,0 +1,499 @@
+"""GitHub Issues and Releases for public-safe ZEEKEAI software evaluations."""
+import hashlib
+import json
+import os
+import re
+import sys
+from datetime import datetime, timezone
+from pathlib import Path, PurePosixPath
+from urllib.error import HTTPError
+from urllib.parse import quote, urlencode
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+from scripts.common import Stop, error_code, write_json
+from .store import BEIJING, MAX_FILE, MAX_TOTAL, MODELS, Invalid, Store
+
+ROOT = Path("artifacts/github-native")
+REPOSITORY = "Q-1844/zeekeai-public-evaluation"
+OWNER = "Q-1844"
+OWNER_ID = 224496659
+REPOSITORY_ID = 1474567889
+TITLE = "[公开评测] "
+CONSENT = "我确认提示词、参考文件和模型回复均可公开"
+OUTPUT_CAP = 8 * 1024 * 1024
+RUNNING = "zeeke-eval-review"
+CLAIM = "<!-- zeeke-evaluation-claim:"
+BOT = "github-actions[bot]"
+FIXTURE = "evaluation-inputs/acceptance-fixture.txt"
+MODES = {"仅保存，手动执行": "manual", "提交后立即执行": "immediate", "定时队列": "scheduled"}
+MODEL_OPTIONS = {f"{brand} · {model}": model for model, brand in {
+    "gemini-4-argon": "Gemini", "glm-5.3": "GLM", "kimi-k3.1-pro": "Kimi",
+    "qwen3.8-max": "Qwen", "deepseek-v4.1-flash": "DeepSeek",
+}.items()}
+NL = r"\r?\n"
+FORM = re.compile(
+    rf"\A### 执行方式{NL}{NL}(?P<mode>[^\r\n]+){NL}{NL}"
+    rf"### 公开确认{NL}{NL}- \[x\] {CONSENT}{NL}{NL}"
+    rf"### 模型{NL}{NL}(?P<models>[^\r\n]+){NL}{NL}"
+    rf"### 最早执行时间{NL}{NL}(?P<time>[^\r\n]*){NL}{NL}"
+    rf"### 参考文件{NL}{NL}(?P<files>.*?){NL}{NL}"
+    rf"### 原始提示词{NL}{NL}(?P<prompt>.*)\Z",
+    re.DOTALL | re.IGNORECASE
+)
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+class GitHub:
+    def __init__(self):
+        self.repo = os.environ["GITHUB_REPOSITORY"]
+        self.owner = os.environ["GITHUB_REPOSITORY_OWNER"]
+        self.token = os.environ["GH_TOKEN"]
+        self.sha = os.environ["GITHUB_SHA"]
+        self.run = os.environ["GITHUB_RUN_ID"]
+        if (self.repo != REPOSITORY or self.owner != OWNER
+                or os.environ.get("GITHUB_REPOSITORY_ID") != str(REPOSITORY_ID)
+                or os.environ.get("GITHUB_REPOSITORY_OWNER_ID") != str(OWNER_ID)
+                or not re.fullmatch(r"[0-9a-f]{40}", self.sha) or not self.run.isdecimal()):
+            raise Stop("INVALID_GITHUB_CONTEXT")
+        self.opener = build_opener(NoRedirect())
+        self.run_url = f"https://github.com/{self.repo}/actions/runs/{self.run}"
+
+    def call(self, path, *, data=None, method=None, raw=False):
+        request = Request(f"https://api.github.com/repos/{self.repo}{path}",
+                          data=json.dumps(data).encode() if data is not None else None,
+                          method=method, headers={
+                              "Accept": "application/vnd.github.raw+json" if raw else "application/vnd.github+json",
+                              "Content-Type": "application/json",
+                              "User-Agent": "zeekeai-public-evaluation",
+                          })
+        request.add_unredirected_header("Authorization", "Bearer " + self.token)
+        try:
+            with self.opener.open(request, timeout=20) as response:
+                if raw:
+                    return response.read(MAX_FILE + 1)
+                result = response.read()
+                return json.loads(result) if result else None
+        except HTTPError as exc:
+            raise Stop(f"GITHUB_API_{exc.code}") from None
+
+    def pages(self, path, **params):
+        page = 1
+        while True:
+            query = urlencode(dict(params, per_page=100, page=page))
+            rows = self.call(f"{path}?{query}")
+            yield from rows
+            if len(rows) < 100:
+                return
+            page += 1
+
+    def issue(self, number):
+        return self.call(f"/issues/{number}")
+
+    def comment(self, number, message):
+        self.call(f"/issues/{number}/comments", data={"body": message})
+
+    def claimed(self, number):
+        return any(
+            row.get("user", {}).get("login") == BOT and (row.get("body") or "").startswith(CLAIM)
+            for row in self.pages(f"/issues/{number}/comments")
+        )
+
+    def blocked(self):
+        return any("pull_request" not in row and (
+            row.get("user", {}).get("id") == OWNER_ID or row.get("user", {}).get("login") == BOT
+        ) for row in self.pages("/issues", state="open", labels=RUNNING))
+
+    def attach_claim(self, number):
+        try:
+            self.call(f"/labels/{RUNNING}")
+        except Stop as exc:
+            if str(exc) != "GITHUB_API_404":
+                raise
+            self.call("/labels", data={
+                "name": RUNNING, "color": "D4A72C", "description": "正在评测或等待核对发送结果"
+            })
+        self.call(f"/issues/{number}/labels", data={"labels": [RUNNING]})
+        self.comment(number, f"{CLAIM}{self.run} -->\n评测已领取。[查看运行进度]({self.run_url})")
+
+    def complete(self, number):
+        self.call(f"/issues/{number}", method="PATCH", data={"state": "closed", "state_reason": "completed"})
+        self.call(f"/issues/{number}/labels/{RUNNING}", method="DELETE")
+
+    def file(self, path):
+        return self.call(f"/contents/{quote(path, safe='/')}?ref={self.sha}", raw=True)
+
+    def upload_release_asset(self, release, file):
+        mime = {".md": "text/markdown", ".json": "application/json", ".zip": "application/zip"}[file.suffix]
+        query = urlencode({"name": file.name})
+        request = Request(f"https://uploads.github.com/repos/{self.repo}/releases/{release}/assets?{query}",
+                          data=file.read_bytes(), method="POST", headers={
+                              "Accept": "application/vnd.github+json",
+                              "Content-Type": mime,
+                              "User-Agent": "zeekeai-public-evaluation",
+                          })
+        request.add_unredirected_header("Authorization", "Bearer " + self.token)
+        try:
+            with self.opener.open(request, timeout=30) as response:
+                asset = json.load(response)
+        except HTTPError as exc:
+            raise Stop(f"GITHUB_RELEASE_UPLOAD_{exc.code}") from None
+        if asset.get("state") != "uploaded" or asset.get("name") != file.name:
+            raise Stop("GITHUB_RELEASE_ASSET_NOT_CONFIRMED")
+
+
+def optional(value):
+    value = value.strip()
+    return "" if value in ("_No response_", "None") else value
+
+
+def parse_issue(issue, owner):
+    title, body = issue.get("title", ""), issue.get("body") or ""
+    if ("pull_request" in issue or issue.get("state") != "open"
+            or issue.get("user", {}).get("login") != owner or not title.startswith(TITLE)
+            or (owner == OWNER and issue.get("user", {}).get("id") != OWNER_ID)):
+        raise Stop("ISSUE_NOT_OPEN_OR_NOT_OWNED")
+    match = FORM.fullmatch(body)
+    if not match:
+        raise Stop("ISSUE_FORM_STRUCTURE_INVALID")
+    mode = MODES.get(match["mode"].strip())
+    if not mode:
+        raise Stop("ISSUE_EXECUTION_MODE_INVALID")
+    options = [part.strip() for part in match["models"].split(",")]
+    if (any(option not in MODEL_OPTIONS for option in options)
+            or len(set(options)) != len(options)):
+        raise Stop("ISSUE_MODEL_INVALID")
+    models = [MODEL_OPTIONS[option] for option in options]
+    if not set(models).issubset(MODELS):
+        raise Stop("ISSUE_MODEL_INVALID")
+    when = optional(match["time"])
+    due = None
+    if when:
+        if mode != "scheduled" or not re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", when):
+            raise Stop("ISSUE_BEIJING_TIME_INVALID")
+        try:
+            due = datetime.strptime(when, "%Y-%m-%d %H:%M").replace(tzinfo=BEIJING).astimezone(timezone.utc)
+        except ValueError:
+            raise Stop("ISSUE_BEIJING_TIME_INVALID") from None
+    paths = optional(match["files"]).splitlines()
+    paths = [path.strip() for path in paths if path.strip()]
+    if (len(paths) > 3 or len({PurePosixPath(path).name for path in paths}) != len(paths)
+            or any(not path.startswith("evaluation-inputs/")
+                   or any(part in ("", ".", "..") for part in path.split("/"))
+                   or len(path.encode()) > 512
+                   or len(PurePosixPath(path).name.encode()) > 180
+                   or any(ord(c) < 32 or c == "\\" or ord(c) == 127 for c in path)
+                   for path in paths)):
+        raise Stop("ISSUE_REFERENCE_PATH_INVALID")
+    name = title.removeprefix(TITLE).strip()
+    prompt = match["prompt"]
+    if not name or len(name) > 120 or not prompt.strip() or len(prompt) > 100_000 or "\x00" in prompt:
+        raise Stop("ISSUE_TITLE_OR_PROMPT_INVALID")
+    fingerprint = hashlib.sha256((title + "\x00" + body).encode()).hexdigest()
+    return {"number": issue["number"], "actor": owner, "title": name, "prompt": prompt,
+            "models": models, "mode": mode, "due": due.isoformat() if due else None,
+            "paths": paths, "fingerprint": fingerprint}
+
+
+def check_same(client, task):
+    now = parse_issue(client.issue(task["number"]), task["actor"])
+    if now["fingerprint"] != task["fingerprint"]:
+        raise Stop("ISSUE_CHANGED_AFTER_SELECTION")
+
+
+def loaded_files(client, task):
+    attachments = []
+    metadata = []
+    for path in task["paths"]:
+        data = client.file(path)
+        if not data or len(data) > MAX_FILE or data.startswith(b"version https://git-lfs.github.com/spec/v1\n"):
+            raise Stop("ISSUE_FILE_EMPTY_LARGE_OR_LFS")
+        if sum(len(item[1]) for item in attachments) + len(data) > MAX_TOTAL:
+            raise Stop("ISSUE_REFERENCE_TOTAL_TOO_LARGE")
+        attachments.append((PurePosixPath(path).name, data))
+        metadata.append({"path": path, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()})
+    return attachments, metadata
+
+
+def digest_status(task, report, client):
+    state = report["state"]
+    actual = [case["result"] for case in report["cases"] if case["result"] is not None]
+    result = {"issue": task["number"], "state": state, "reason": report["error"],
+              "synthetic_fixture": bool(task.get("synthetic_fixture")),
+              "model_count": len(report["cases"]), "saved_count": len(actual),
+              "confirmed_points": sum(item["cost_points"] for item in actual),
+              "cost_unknown": any(case["state"] == "uncertain" for case in report["cases"])}
+    if task.get("acceptance"):
+        reply = actual[0]["reply"] if actual else ""
+        marker = client.file(FIXTURE).decode().strip()
+        acceptance = {
+            "attachment_marker": marker in reply,
+            "end_marker": f"END_{client.run}" in reply,
+            "reply_characters": len(reply),
+            "native_markdown": bool(actual and actual[0]["reply_format"] == "markdown"),
+            "web_search_off": bool(actual and actual[0]["web_search_ui"] == "OFF_CONFIRMED_UI"),
+            "duration_seconds": actual[0]["duration_seconds"] if actual else None,
+            "exactly_one_send": sum(c["state"] in ("done", "uncertain") for c in report["cases"]) == 1,
+        }
+        result["acceptance"] = acceptance
+        if (not all(acceptance[key] for key in ("attachment_marker", "end_marker", "native_markdown",
+                                                "web_search_off", "exactly_one_send"))
+                or acceptance["reply_characters"] < 350):
+            result.update(state="failed", reason="SYNTHETIC_REPLY_CHECK_FAILED")
+    return result
+
+
+def acceptance_issue(client, fixture=False):
+    body = ("### 执行方式\n\n仅保存，手动执行\n\n"
+            f"### 公开确认\n\n- [X] {CONSENT}\n\n"
+            "### 模型\n\nDeepSeek · deepseek-v4.1-flash\n\n"
+            "### 最早执行时间\n\n_No response_\n\n"
+            f"### 参考文件\n\n{FIXTURE}\n\n"
+            "### 原始提示词\n\n"
+            "将附件里唯一的标记原样输出在第一行。随后用五个 Markdown 小标题、共约五百字，"
+            "说明如何整理个人笔记。最后一行只写以下标识：\n"
+            f"END_{client.run}")
+    kind = "模拟浏览器验收" if fixture else "ZEEKEAI 合成实测"
+    issue = client.call("/issues", data={"title": f"{TITLE}{kind} {client.run}", "body": body})
+    task = parse_issue(issue, BOT)
+    task["acceptance"] = True
+    task["synthetic_fixture"] = fixture
+    return task
+
+
+def prepare(client, event, mode, number, limit):
+    if client.blocked():
+        raise Stop("QUEUE_PAUSED_OPEN_REVIEW_ISSUE")
+    if event == "workflow_dispatch" and mode in ("acceptance", "fixture"):
+        return [acceptance_issue(client, fixture=mode == "fixture")]
+    if event == "issues" or (event == "workflow_dispatch" and mode == "issue"):
+        if not re.fullmatch(r"[1-9][0-9]{0,9}", number):
+            raise Stop("ISSUE_NUMBER_REQUIRED")
+        task = parse_issue(client.issue(number), client.owner)
+        if event == "issues" and task["mode"] != "immediate":
+            return []
+        if client.claimed(task["number"]):
+            raise Stop("ISSUE_ALREADY_CLAIMED")
+        return [task]
+    if event not in ("workflow_dispatch", "schedule") or (event == "workflow_dispatch" and mode != "due"):
+        raise Stop("UNKNOWN_NATIVE_EVENT")
+    if limit not in ("1", "2", "3"):
+        raise Stop("MAX_TASKS_MUST_BE_1_TO_3")
+    tasks = []
+    for issue in client.pages("/issues", state="open", creator=client.owner, sort="created", direction="asc"):
+        if "pull_request" in issue or not issue.get("title", "").startswith(TITLE):
+            continue
+        try:
+            task = parse_issue(issue, client.owner)
+        except Stop as exc:
+            print(f"Issue #{issue['number']} skipped: {error_code(exc)}")
+            continue
+        if task["mode"] != "scheduled":
+            continue
+        if task["due"] and datetime.fromisoformat(task["due"]) > datetime.now(timezone.utc):
+            continue
+        if not client.claimed(task["number"]):
+            tasks.append(task)
+        if len(tasks) == int(limit):
+            break
+    return tasks
+
+
+def output_files(root, run):
+    attempt = os.getenv("GITHUB_RUN_ATTEMPT", "1")
+    if not run.isdecimal() or not attempt.isdecimal():
+        raise Stop("INVALID_RUN_IDENTIFIER")
+    return [root / f"zeekeai-results-{run}-{attempt}.{form}" for form in ("md", "json", "zip")]
+
+
+def export_results(root, reports, run):
+    from .exports import content
+
+    root.mkdir(parents=True, exist_ok=True)
+    files = output_files(root, run)
+    data = [content(reports, file.suffix[1:]) for file in files]
+    if any(not item or len(item) > OUTPUT_CAP for item in data):
+        raise Stop("PUBLIC_EXPORT_SIZE_LIMIT")
+    for file, item in zip(files, data):
+        scratch = file.with_suffix(file.suffix + ".tmp")
+        scratch.write_bytes(item)
+        scratch.replace(file)
+
+
+def check_credentials(text, values):
+    if any(value and value in text for value in values):
+        raise Stop("PRIVATE_VALUE_DETECTED")
+
+
+def release_results(client, root, progress):
+    files = output_files(root / "results", client.run)
+    if not all(file.is_file() and 0 < file.stat().st_size <= OUTPUT_CAP for file in files):
+        return []
+    attempt = os.getenv("GITHUB_RUN_ATTEMPT", "1")
+    tag = f"evaluation-{client.run}-{attempt}"
+    simulation = bool(progress) and all(item.get("synthetic_fixture") for item in progress)
+    kind = "模拟浏览器验收" if simulation else "公开模型评测"
+    release = client.call("/releases", data={
+        "tag_name": tag, "target_commitish": client.sha,
+        "name": f"{kind} {client.run}", "draft": True, "prerelease": True,
+        "body": f"与本仓库相关的公开评测结果。没有登录记录或账号资料。\n\n[运行详情]({client.run_url})",
+    })
+    release_id = release["id"]
+    for file in files:
+        client.upload_release_asset(release_id, file)
+    published = client.call(f"/releases/{release_id}", method="PATCH", data={"draft": False, "make_latest": "false"})
+    if published.get("tag_name") != tag or published.get("draft"):
+        raise Stop("GITHUB_RELEASE_NOT_PUBLISHED")
+    names = {file.name for file in files}
+    urls = {}
+    for item in published.get("assets", []):
+        name = item.get("name")
+        if name not in names:
+            continue
+        expected = f"https://github.com/{client.repo}/releases/download/{tag}/{name}"
+        if item.get("browser_download_url") == expected:
+            urls[Path(name).suffix] = expected
+    return [f"[{label}]({urls[ext]})" for label, ext in (("Markdown", ".md"), ("JSON", ".json"), ("ZIP", ".zip"))
+            if ext in urls]
+
+
+def execute(client, tasks, root=ROOT, open_site=None):
+    from .worker import run_task, site_session
+
+    fixture = bool(tasks) and all(task.get("synthetic_fixture") for task in tasks)
+    if fixture and open_site is None:
+        from .fixture_site import fake_site
+        open_site = fake_site
+    site = open_site or site_session
+    credentials = [] if fixture else [os.getenv("ZEEKEAI_USERNAME", ""), os.getenv("ZEEKEAI_PASSWORD", "")]
+    if not fixture and open_site is None and not all(credentials):
+        raise Stop("ZEEKEAI_SECRETS_MISSING")
+    results = root / "results"
+    journal = root / "journal.json"
+    progress, reports = [], []
+    for task in tasks:
+        number = task["number"]
+        claimed = False
+        try:
+            check_same(client, task)
+            if client.claimed(number):
+                raise Stop("ISSUE_ALREADY_CLAIMED")
+            attachments, file_info = loaded_files(client, task)
+            check_credentials(task["title"] + "\n" + task["prompt"], credentials)
+            for filename, data in attachments:
+                check_credentials(filename + "\n" + data.decode("utf-8", errors="replace"), credentials)
+            store = Store(root / f"issue-{number}.sqlite3")
+            selected = store.save(dict(task, mode="queued"), attachments)
+            queued = store.claim(False)
+            if not queued or queued["id"] != selected["id"]:
+                raise Stop("LOCAL_QUEUE_CLAIM_FAILED")
+            client.attach_claim(number)
+            claimed = True
+            run_task(store, queued, site, before_send=lambda: check_same(client, task))
+            report = store.get(queued["id"])
+            report.update(github_issue=number, github_commit=client.sha, reference_files=file_info,
+                          issue_execution_mode=task["mode"], issue_earliest_at_utc=task["due"],
+                          execution_source="synthetic-fixture" if fixture else "zeekeai")
+            check_credentials(json.dumps(report, ensure_ascii=False), credentials)
+            reports.append(report)
+            result = digest_status(task, report, client)
+            export_results(results, reports, client.run)
+        except (Stop, Invalid) as exc:
+            result = {"issue": number, "reason": error_code(exc) if isinstance(exc, Stop) else "TASK_INPUT_INVALID",
+                      "state": "failed"}
+        except Exception as exc:
+            result = {"issue": number, "reason": error_code(exc), "state": "failed"}
+        result["claimed"] = claimed
+        progress.append(result)
+        write_json(journal, progress)
+        print(f"Issue #{number}: {result['state']} {result['reason'] or ''}")
+        if result["state"] != "done":
+            return 1
+    return 0
+
+
+def finalize(client, tasks, root=ROOT):
+    journal = root / "journal.json"
+    progress = json.loads(journal.read_text()) if journal.is_file() else []
+    try:
+        downloads = release_results(client, root, progress)
+    except Exception as exc:
+        print(f"Public release: {error_code(exc)}")
+        downloads = []
+    download = "下载公开结果 · " + " · ".join(downloads) if downloads else ""
+    rows = ["## GitHub 公开评测", "", f"[运行详情]({client.run_url})"]
+    artifact_ok = len(downloads) == 3
+    if download:
+        rows.append(download)
+    for item in progress:
+        issue, state = item["issue"], item["state"]
+        status = "完成" if state == "done" and artifact_ok else "请核对"
+        message = [f"评测状态：**{status}**。", f"[运行详情]({client.run_url})"]
+        rows.append(f"- #{issue} · {status}")
+        if download:
+            message.append(download)
+        if "confirmed_points" in item:
+            points = item["confirmed_points"]
+            suffix = "。实际总点数待核对。" if item["cost_unknown"] else "。"
+            message.append(f"已保存 {item['saved_count']}/{item['model_count']} 个模型，确认 {points} 点{suffix}")
+        if item.get("reason"):
+            message.append(f"状态码：`{item['reason']}`。")
+        if item.get("acceptance"):
+            safe = json.dumps(item["acceptance"], ensure_ascii=False)
+            rows.append(f"  - 合成验收：`{safe}`")
+            message.append(f"合成验收：`{safe}`")
+        if item["claimed"] and status != "完成":
+            message.append("请先核对站点是否发送、扣点。确认后关闭本 Issue，队列即可领取其他任务。")
+        client.comment(issue, "\n\n".join(message))
+        if status == "完成":
+            client.complete(issue)
+    recorded = {item["issue"] for item in progress}
+    for task in tasks:
+        if task["number"] not in recorded:
+            rows.append(f"- #{task['number']} · 此次未写入结果，查看运行步骤")
+    with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as summary:
+        summary.write("\n".join(rows) + "\n")
+    if any(item.get("state") == "done" for item in progress) and not artifact_ok:
+        raise Stop("PUBLIC_RELEASE_DOWNLOADS_NOT_CONFIRMED")
+
+
+def main():
+    os.umask(0o077)
+    if len(sys.argv) != 2 or sys.argv[1] not in ("prepare", "execute", "finalize"):
+        return 2
+    try:
+        client = GitHub()
+        phase = sys.argv[1]
+        plan = ROOT / "plan.json"
+        if phase == "prepare":
+            event = os.environ["GITHUB_EVENT_NAME"]
+            number = os.getenv("EVENT_ISSUE") if event == "issues" else os.getenv("DISPATCH_ISSUE")
+            mode = os.getenv("DISPATCH_MODE", "")
+            if mode != "fixture" and os.getenv("LIVE_CONFIGURED", "").lower() != "true":
+                raise Stop("ZEEKEAI_SECRETS_MISSING")
+            tasks = prepare(client, event, mode, number or "",
+                            os.getenv("DISPATCH_LIMIT") or "1")
+            if not tasks:
+                print("No eligible tasks. Browser and dependencies skipped.")
+                return 0
+            write_json(plan, tasks)
+            with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as out:
+                out.write("ready=true\n")
+                out.write("fixture=" + str(bool(tasks[0].get("synthetic_fixture"))).lower() + "\n")
+            print("Selected issue numbers:", ", ".join(str(task["number"]) for task in tasks))
+        else:
+            tasks = json.loads(plan.read_text())
+            if phase == "execute":
+                return execute(client, tasks)
+            finalize(client, tasks)
+    except Exception as exc:
+        print(f"GitHub native evaluation: {error_code(exc)}")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
