@@ -1,0 +1,38 @@
+name: Close composer acceptance issues
+on: workflow_dispatch
+permissions:
+  issues: write
+jobs:
+  cleanup:
+    if: github.repository_id == '1474567889' && github.actor_id == '224496659' && github.triggering_actor == 'Q-1844' && github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Close only the verified test issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          url = "https://api.github.com/repos/Q-1844/zeekeai-public-evaluation/issues"
+          rows = {4: "1440", 5: "390"}
+          def request(number, data=None):
+              req = urllib.request.Request(f"{url}/{number}",
+                  data=json.dumps(data).encode() if data else None,
+                  method="PATCH" if data else "GET",
+                  headers={"Accept":"application/vnd.github+json","Content-Type":"application/json",
+                           "User-Agent":"zeekeai-composer-acceptance-cleanup"})
+              req.add_unredirected_header("Authorization", "Bearer " + os.environ["GH_TOKEN"])
+              with urllib.request.urlopen(req, timeout=15) as response:
+                  return json.load(response)
+          for number, width in rows.items():
+              item = request(number)
+              assert item["user"]["id"] == 224496659
+              assert item["title"] == f"[公开评测] 工作台提交验收 {width}px"
+              assert "合成验收。保留该提示词的空行。" in item["body"]
+              assert not item["labels"], "A test issue has been claimed"
+              if item["state"] == "open":
+                  item = request(number, {"state":"closed","state_reason":"not_planned"})
+              assert item["state"] == "closed"
+              print(f"Closed acceptance issue #{number}.")
+          PY
