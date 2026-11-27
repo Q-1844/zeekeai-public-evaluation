@@ -1,0 +1,41 @@
+name: Pages 结果索引
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["ZEEKEAI 公开评测"]
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: write
+concurrency:
+  group: pages-public-result-index
+  queue: max
+jobs:
+  update:
+    if: >-
+      github.repository == 'Q-1844/zeekeai-public-evaluation' &&
+      github.repository_id == '1474567889' &&
+      github.ref_name == 'main' &&
+      (
+        (github.event_name == 'workflow_dispatch' && github.actor_id == '224496659' && github.triggering_actor == 'Q-1844') ||
+        (
+          github.event_name == 'workflow_run' &&
+          github.event.workflow_run.actor.id == 224496659 &&
+          github.event.workflow_run.head_repository.id == 1474567889 &&
+          github.event.workflow_run.path == '.github/workflows/evaluate.yml' &&
+          (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.conclusion == 'failure')
+        )
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Publish public display metrics
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMPLETED_RUN: ${{ github.event.workflow_run.id }}
+          COMPLETED_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: python3 tools/dashboard_index.py

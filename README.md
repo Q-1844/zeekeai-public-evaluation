@@ -1,5 +1,9 @@
 # ZEEKEAI 公开评测
 
+**[打开中文评测工作台](https://q-1844.github.io/zeekeai-public-evaluation/)**。工作台集中显示队列、运行阶段和公开结果。
+可直接打开 GitHub 表单，也可预选模型后打开 GitHub 任务草稿，再填标题、提示词并勾选公开确认。
+发布后的结果指标通过独立展示索引同步。
+
 使用 GitHub Issues 填表、标准 Linux Actions 运行本仓库的兼容性和模型评测，在 Releases 下载 Markdown、JSON 与 ZIP。使用手机或电脑浏览器即可操作。
 
 **这里的 Issues、仓库文件、评测结果和 Actions 日志均公开。仅使用可公开的软件测试材料。账号密码只填入仓库的 Actions Secrets。**

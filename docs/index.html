@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#f4f6f1">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; connect-src https://api.github.com https://raw.githubusercontent.com; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <title>ZEEKEAI · 评测工作台</title>
+  <link rel="stylesheet" href="./dashboard.css">
+  <script src="./dashboard.js" type="module"></script>
+</head>
+<body>
+  <a class="skip" href="#overview">跳到工作台</a>
+  <div class="layout">
+    <aside class="sidebar">
+      <a class="brand" href="#overview">
+        <span class="brand-mark" aria-hidden="true">Z</span>
+        <span><strong>ZEEKEAI</strong><small>评测工作台</small></span>
+      </a>
+      <nav aria-label="工作台导航">
+        <a class="nav-item active" href="#overview" aria-current="location"><span class="nav-icon overview-icon" aria-hidden="true"></span>总览</a>
+        <a class="nav-item" href="#queue"><span class="nav-icon queue-icon" aria-hidden="true"></span>待执行任务</a>
+        <a class="nav-item" href="#progress"><span class="nav-icon progress-icon" aria-hidden="true"></span>运行进度</a>
+        <a class="nav-item" href="#history"><span class="nav-icon history-icon" aria-hidden="true"></span>结果历史</a>
+      </nav>
+      <div class="repo-meta">
+        <span class="repo-caption"><span class="status-dot"></span>公开仓库</span>
+        <a href="https://github.com/Q-1844/zeekeai-public-evaluation" target="_blank" rel="noreferrer">在 GitHub 查看 <span aria-hidden="true">↗</span></a>
+      </div>
+    </aside>
+
+    <main id="overview" tabindex="-1">
+      <header class="masthead">
+        <div>
+          <h1>评测工作台</h1>
+          <p id="sync-status" role="status">正在读取 GitHub 记录</p>
+        </div>
+        <div class="header-actions">
+          <button id="refresh" class="button subtle" type="button"><span aria-hidden="true">↻</span><span>刷新</span></button>
+          <a class="button dark" data-new-task href="https://github.com/Q-1844/zeekeai-public-evaluation/issues/new?template=zeeke-evaluation.yml" target="_blank" rel="noreferrer"><span aria-hidden="true">＋</span> 新建任务</a>
+        </div>
+      </header>
+
+      <section class="start-grid" aria-label="创建评测">
+        <div class="launch">
+          <div class="signal-pattern" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="launch-content">
+            <h2>开始一次评测</h2>
+            <p>选择模型，前往 GitHub 填写提示词和执行时间。<br class="wide-break">参考资料可先上传，再把文件路径填入表单。</p>
+            <div class="launch-actions">
+              <a class="button bright" data-new-task href="https://github.com/Q-1844/zeekeai-public-evaluation/issues/new?template=zeeke-evaluation.yml" target="_blank" rel="noreferrer">打开任务表单 <span aria-hidden="true">↗</span></a>
+              <a class="button outline-light" id="upload-link" href="https://github.com/Q-1844/zeekeai-public-evaluation/upload/main/evaluation-inputs" target="_blank" rel="noreferrer">上传资料 <span aria-hidden="true">↑</span></a>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel model-panel">
+          <div class="card-head">
+            <h2>模型预选</h2>
+            <span class="model-count" id="model-count" aria-live="polite">可多选</span>
+          </div>
+          <div id="model-choices" class="models" role="group" aria-label="预选评测模型">
+            <button type="button" class="model" data-model="gemini-4-argon" aria-pressed="false"><span class="monogram gemini" aria-hidden="true">✦</span><span><strong>Gemini</strong><small>gemini-4-argon</small></span></button>
+            <button type="button" class="model" data-model="glm-5.3" aria-pressed="false"><span class="monogram glm" aria-hidden="true">G</span><span><strong>GLM</strong><small>glm-5.3</small></span></button>
+            <button type="button" class="model" data-model="kimi-k3.1-pro" aria-pressed="false"><span class="monogram kimi" aria-hidden="true">K</span><span><strong>Kimi</strong><small>kimi-k3.1-pro</small></span></button>
+            <button type="button" class="model" data-model="qwen3.8-max" aria-pressed="false"><span class="monogram qwen" aria-hidden="true">Q</span><span><strong>Qwen</strong><small>qwen3.8-max</small></span></button>
+            <button type="button" class="model" data-model="deepseek-v4.1-flash" aria-pressed="false"><span class="monogram deepseek" aria-hidden="true">D</span><span><strong>DeepSeek</strong><small>deepseek-v4.1-flash</small></span></button>
+          </div>
+          <div class="model-footer">
+            <p class="model-note" id="model-note">也可以直接在任务表单里选择。</p>
+            <a class="text-link" id="preset-link" href="https://github.com/Q-1844/zeekeai-public-evaluation/issues/new" target="_blank" rel="noreferrer" hidden>使用预选 <span aria-hidden="true">↗</span></a>
+          </div>
+        </div>
+      </section>
+
+      <section class="meters" aria-label="任务和结果概况">
+        <a class="meter panel" href="#queue">
+          <span class="meter-icon meter-queue" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span class="meter-text"><small>待执行</small><strong id="count-pending">—</strong></span>
+          <span class="meter-arrow" aria-hidden="true">↘</span>
+        </a>
+        <a class="meter panel" href="#progress">
+          <span class="meter-icon meter-run" aria-hidden="true"><i></i></span>
+          <span class="meter-text"><small>运行中</small><strong id="count-running">—</strong></span>
+          <span class="meter-arrow" aria-hidden="true">↘</span>
+        </a>
+        <a class="meter panel" href="#history">
+          <span class="meter-icon meter-results" aria-hidden="true"><i></i></span>
+          <span class="meter-text"><small>已发布结果</small><strong id="count-results">—</strong></span>
+          <span class="meter-arrow" aria-hidden="true">↘</span>
+        </a>
+      </section>
+
+      <div class="workspace-grid">
+        <section class="panel data-panel" id="queue" aria-labelledby="queue-heading">
+          <header class="section-head">
+            <h2 id="queue-heading">待执行任务</h2>
+            <a class="text-link" href="https://github.com/Q-1844/zeekeai-public-evaluation/issues" target="_blank" rel="noreferrer">所有任务 <span aria-hidden="true">↗</span></a>
+          </header>
+          <div id="queue-list" class="list-view"><p class="data-message">正在读取任务…</p></div>
+        </section>
+
+        <section class="panel data-panel" id="progress" aria-labelledby="progress-heading">
+          <header class="section-head">
+            <h2 id="progress-heading">运行进度</h2>
+            <a class="text-link" href="https://github.com/Q-1844/zeekeai-public-evaluation/actions/workflows/evaluate.yml" target="_blank" rel="noreferrer">Actions <span aria-hidden="true">↗</span></a>
+          </header>
+          <div id="active-run" class="active-run" hidden></div>
+          <div id="run-list" class="list-view"><p class="data-message">正在读取运行…</p></div>
+        </section>
+      </div>
+
+      <section class="panel data-panel history-panel" id="history" aria-labelledby="history-heading">
+        <header class="section-head history-head">
+          <h2 id="history-heading">结果历史</h2>
+          <div class="history-controls">
+            <div class="segmented" role="group" aria-label="筛选结果">
+              <button type="button" data-filter="all" aria-pressed="true">全部</button>
+              <button type="button" data-filter="live" aria-pressed="false">站点实测</button>
+              <button type="button" data-filter="fixture" aria-pressed="false">模拟</button>
+            </div>
+            <a class="text-link" href="https://github.com/Q-1844/zeekeai-public-evaluation/releases" target="_blank" rel="noreferrer">Releases <span aria-hidden="true">↗</span></a>
+          </div>
+        </header>
+        <div id="history-list"><p class="data-message">正在读取结果…</p></div>
+      </section>
+
+      <footer class="footer">
+        <span><span class="status-dot"></span>提示词、参考文件及评测结果均为公开内容。</span>
+        <a href="https://github.com/Q-1844/zeekeai-public-evaluation#readme" target="_blank" rel="noreferrer">使用说明 <span aria-hidden="true">↗</span></a>
+      </footer>
+      <noscript><p class="notice">启用 JavaScript 可查看公开记录。创建和运行任务仍可使用上方 GitHub 链接。</p></noscript>
+    </main>
+  </div>
+</body>
+</html>

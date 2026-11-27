@@ -1,0 +1,400 @@
+const REPOSITORY = "Q-1844/zeekeai-public-evaluation";
+const GITHUB = `https://github.com/${REPOSITORY}`;
+const API = `https://api.github.com/repos/${REPOSITORY}`;
+const INDEX = `https://raw.githubusercontent.com/${REPOSITORY}/dashboard-data/results.json`;
+const OWNER = 224496659;
+const ACTIONS_BOT = 41898282;
+const MODELS = new Map([
+  ["gemini-4-argon", "Gemini"], ["glm-5.3", "GLM"], ["kimi-k3.1-pro", "Kimi"],
+  ["qwen3.8-max", "Qwen"], ["deepseek-v4.1-flash", "DeepSeek"]
+]);
+const ACTIVE = new Set(["queued", "in_progress", "requested", "waiting", "pending"]);
+const RELEASE_TAG = /^evaluation-(\d+)-(\d+)$/;
+const PHASES = new Map([
+  ["Read owner-authorized public queue", "读取任务"],
+  ["Install browser and pinned dependencies", "准备浏览器"],
+  ["Run credential-free browser fixture", "执行模拟评测"],
+  ["Run selected ZEEKEAI tasks", "执行站点评测"],
+  ["Publish verified public result downloads", "发布结果"]
+]);
+const dates = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai", month: "short", day: "numeric", hour: "2-digit",
+  minute: "2-digit", hourCycle: "h23"
+});
+const times = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+});
+const $ = (id) => document.getElementById(id);
+const state = { tasks: null, runs: null, releases: null, index: {}, filter: "all", busy: false, timer: null };
+const selected = new Set();
+
+function node(name, text, classes) {
+  const result = document.createElement(name);
+  if (text !== undefined) result.textContent = text;
+  if (classes) result.className = classes;
+  return result;
+}
+function link(text, url, classes) {
+  const result = node("a", text, classes);
+  result.href = url;
+  result.target = "_blank";
+  result.rel = "noreferrer";
+  return result;
+}
+function date(value) {
+  const valueMs = Date.parse(value);
+  return Number.isFinite(valueMs) ? dates.format(valueMs) : "时间未知";
+}
+function seconds(value) {
+  if (!Number.isFinite(value) || value < 0) return "—";
+  return value.toLocaleString("zh-CN", { maximumFractionDigits: 2 }) + " 秒";
+}
+function message(text) { return node("p", text, "data-message"); }
+function badge(text, type = "") { return node("span", text, "badge " + type); }
+
+async function json(url, accept = "application/json") {
+  const response = await fetch(url, {
+    credentials: "omit", headers: { Accept: accept }, signal: AbortSignal.timeout(9000)
+  });
+  if (!response.ok) {
+    const error = new Error("HTTP " + response.status);
+    error.status = response.status;
+    error.limited = response.status === 429 || response.headers.get("x-ratelimit-remaining") === "0";
+    throw error;
+  }
+  return response.json();
+}
+
+async function github(path) {
+  return json(API + path, "application/vnd.github+json");
+}
+
+function isEvaluation(issue) {
+  return (Number.isSafeInteger(issue.number) && !issue.pull_request && issue.state === "open"
+    && issue.title?.startsWith("[公开评测] ") && [OWNER, ACTIONS_BOT].includes(issue.user?.id));
+}
+
+function taskFields(issue) {
+  const body = typeof issue.body === "string" ? issue.body.split("### 原始提示词", 1)[0] : "";
+  const fields = {};
+  for (const match of body.matchAll(/^### (执行方式|模型|最早执行时间)\r?\n\r?\n([^\r\n]+)/gm)) {
+    fields[match[1]] = match[2].trim();
+  }
+  const models = [...MODELS].filter(([id]) => fields["模型"]?.includes(id)).map(([, brand]) => brand);
+  const time = fields["最早执行时间"];
+  const review = issue.labels?.some((label) => label.name === "zeeke-eval-review");
+  if (review) return { label: "需核对 / 已领取", kind: "review", description: models.join(" · "), review: true };
+  if (fields["执行方式"] === "定时队列") {
+    const due = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(time) ? time + " 北京时间" : "下次检查";
+    return { label: "定时队列", kind: "queued", description: [...models, due].join(" · ") };
+  }
+  if (fields["执行方式"] === "提交后立即执行") {
+    return { label: "等待执行", kind: "running", description: models.join(" · ") };
+  }
+  return { label: "草稿 / 手动", description: models.join(" · ") };
+}
+
+function renderTasks() {
+  const container = $("queue-list");
+  if (!state.tasks) {
+    $("count-pending").textContent = "—";
+    container.replaceChildren(message("暂时无法读取任务。仍可打开 GitHub 任务列表。"));
+    return;
+  }
+  const tasks = state.tasks.map((issue) => ({ issue, info: taskFields(issue) }));
+  $("count-pending").textContent = String(tasks.filter(({ info }) => !info.review).length);
+  if (!tasks.length) {
+    const empty = node("div", undefined, "empty-queue");
+    const icon = node("span", "✓", "empty-icon");
+    icon.setAttribute("aria-hidden", "true");
+    const copy = node("div");
+    copy.append(node("strong", "队列空闲"), node("p", "新建的草稿和定时任务会显示在这里。"));
+    empty.append(icon, copy);
+    container.replaceChildren(empty);
+    return;
+  }
+  container.replaceChildren(...tasks.map(({ issue, info }) => {
+    const row = node("article", undefined, "queue-item");
+    const text = node("div");
+    text.append(link(issue.title.slice("[公开评测] ".length), `${GITHUB}/issues/${issue.number}`, "queue-title"),
+      node("span", `#${issue.number}${info.description ? " · " + info.description : ""}`, "item-meta"));
+    row.append(text, badge(info.label, info.kind));
+    return row;
+  }));
+}
+
+function runStatus(run) {
+  if (run.status === "in_progress") return ["运行中", "running"];
+  if (ACTIVE.has(run.status)) return ["排队中", "queued"];
+  if (run.conclusion === "success") return ["成功", "success"];
+  if (run.conclusion === "cancelled") return ["已取消", ""];
+  if (run.conclusion === "skipped") return ["已跳过", ""];
+  return ["需核对", "failed"];
+}
+
+function visibleRuns(payload) {
+  return (payload.workflow_runs || []).filter((run) => Number.isSafeInteger(run.id) &&
+    run.actor?.id === OWNER && run.conclusion !== "skipped");
+}
+
+function renderRuns() {
+  const container = $("run-list");
+  if (!state.runs) {
+    $("count-running").textContent = "—";
+    container.replaceChildren(message("暂时无法读取运行记录。仍可打开 Actions。"));
+    return;
+  }
+  const active = state.runs.filter((run) => ACTIVE.has(run.status));
+  $("count-running").textContent = String(active.length);
+  if (!state.runs.length) {
+    container.replaceChildren(message("目前没有评测运行记录。"));
+    return;
+  }
+  const ordered = [...active, ...state.runs.filter((run) => !ACTIVE.has(run.status))].slice(0, 4);
+  container.replaceChildren(...ordered.map((run) => {
+    const row = node("article", undefined, "run-item");
+    const text = node("div");
+    const title = ({ workflow_dispatch: "手动运行", issues: "提交即运行", schedule: "定时检查" })[run.event] || "评测运行";
+    text.append(link(title, `${GITHUB}/actions/runs/${run.id}`, "run-title"),
+      node("span", `#${run.id} · ${date(run.run_started_at || run.created_at)}`, "item-meta"));
+    row.append(text, badge(...runStatus(run)));
+    return row;
+  }));
+}
+
+async function renderProgress() {
+  const container = $("active-run");
+  const run = state.runs?.find((item) => ACTIVE.has(item.status));
+  container.hidden = !run;
+  if (!run) {
+    container.replaceChildren();
+    return;
+  }
+  const id = run.id;
+  const status = runStatus(run)[0];
+  const title = node("div", undefined, "phase-header");
+  const current = node("strong", status);
+  const meta = node("span", `#${id}`, "phase-label");
+  title.append(current, meta);
+  container.replaceChildren(title);
+  if (run.status !== "in_progress") return;
+  try {
+    const job = (await github(`/actions/runs/${id}/jobs?per_page=5`)).jobs?.[0];
+    if (!current.isConnected || !job?.steps) return;
+    const phases = job.steps.filter((step) => PHASES.has(step.name) && step.conclusion !== "skipped");
+    if (!phases.length) return;
+    const doing = phases.find((step) => step.status === "in_progress");
+    current.textContent = doing ? PHASES.get(doing.name) : "等待下一步骤";
+    const done = phases.filter((step) => step.status === "completed").length;
+    meta.textContent = `${done}/${phases.length} 步完成`;
+    const track = node("div", undefined, "phase-track");
+    track.setAttribute("aria-hidden", "true");
+    for (const step of phases) track.append(node("i", undefined,
+      step.status === "completed" ? "complete" : step.status === "in_progress" ? "current" : ""));
+    container.append(track);
+  } catch {
+    if (current.isConnected) current.textContent = "运行中 · 进度见 Actions";
+  }
+}
+
+function releaseFormat(asset, tag, ext) {
+  const parts = RELEASE_TAG.exec(tag);
+  const name = parts && `zeekeai-results-${parts[1]}-${parts[2]}.${ext}`;
+  return name && asset?.name === name && asset.browser_download_url === `${GITHUB}/releases/download/${tag}/${name}`;
+}
+
+function summarize(record) {
+  const tasks = Array.isArray(record?.tasks) ? record.tasks : [];
+  const cases = tasks.flatMap((task) => Array.isArray(task.cases) ? task.cases : []);
+  const models = [...new Set(cases.map((item) => item.model).filter((id) => MODELS.has(id)))];
+  const durations = cases.map((item) => item.seconds).filter((value) => Number.isFinite(value) && value >= 0);
+  const points = cases.map((item) => item.points).filter((value) => Number.isSafeInteger(value) && value >= 0);
+  return {
+    first: tasks[0],
+    total: tasks.length,
+    models,
+    duration: durations.length ? durations.reduce((a, b) => a + b, 0) : null,
+    points: points.length ? points.reduce((a, b) => a + b, 0) : null,
+    pending: cases.some((item) => item.state === "uncertain")
+  };
+}
+
+function resultRow(release) {
+  const tag = release.tag_name;
+  const run = RELEASE_TAG.exec(tag)[1];
+  const record = state.index[tag];
+  const summary = summarize(record);
+  const fixture = record?.source === "synthetic-fixture" || release.name?.startsWith("模拟");
+  const title = typeof summary.first?.title === "string"
+    ? summary.first.title.replace(new RegExp(" " + run + "$"), "") : fixture ? "模拟浏览器验收" : "公开模型评测";
+  const row = node("article", undefined, "result-row");
+  const name = node("div", undefined, "result-name");
+  name.append(link(title, `${GITHUB}/releases/tag/${tag}`, "result-title"));
+  const meta = node("div", undefined, "result-meta");
+  meta.append(badge(fixture ? "模拟" : "站点实测", fixture ? "" : "success"),
+    node("span", date(release.published_at), "item-meta"));
+  if (summary.total > 1) meta.append(node("span", `共 ${summary.total} 项`, "item-meta"));
+  name.append(meta);
+  const model = node("div", summary.models.join(" · ") || "—", "result-model");
+  const duration = node("div", seconds(summary.duration), "number");
+  duration.dataset.label = "响应耗时";
+  const points = node("div", summary.points === null ? "—" : `${summary.pending ? "≥ " : ""}${summary.points} 点`, "number");
+  points.dataset.label = "点数";
+  if (summary.pending) points.title = "实际总点数待核对";
+  const buttons = node("div", undefined, "download-links");
+  for (const [label, ext] of [["Markdown", "md"], ["JSON", "json"], ["ZIP", "zip"]]) {
+    const asset = release.assets?.find((item) => releaseFormat(item, tag, ext));
+    if (asset) {
+      const download = link(label, asset.browser_download_url);
+      download.setAttribute("aria-label", `下载 ${title} 的 ${label}`);
+      buttons.append(download);
+    }
+  }
+  row.append(name, model, duration, points, buttons);
+  return row;
+}
+
+function renderHistory() {
+  const container = $("history-list");
+  if (!state.releases) {
+    $("count-results").textContent = "—";
+    container.replaceChildren(message("暂时无法读取公开结果。仍可打开 Releases 下载。"));
+    return;
+  }
+  $("count-results").textContent = String(state.releases.length);
+  const results = state.releases.filter((release) => {
+    const fixture = state.index[release.tag_name]?.source === "synthetic-fixture" || release.name?.startsWith("模拟");
+    return state.filter === "all" || (state.filter === "fixture" ? fixture : !fixture);
+  });
+  if (!results.length) {
+    container.replaceChildren(message("当前筛选下没有已发布结果。"));
+    return;
+  }
+  const header = node("div", undefined, "results-head");
+  header.setAttribute("aria-hidden", "true");
+  for (const label of ["任务", "模型", "响应耗时", "点数", "下载"]) header.append(node("span", label));
+  container.replaceChildren(header, ...results.map(resultRow));
+}
+
+async function openTasks() {
+  const [personal, reviews] = await Promise.allSettled([
+    github("/issues?state=open&creator=Q-1844&sort=created&direction=desc&per_page=50"),
+    github("/issues?state=open&labels=zeeke-eval-review&per_page=20")
+  ]);
+  if (personal.status === "rejected") throw personal.reason;
+  const both = [...personal.value, ...(reviews.status === "fulfilled" ? reviews.value : [])];
+  return [...new Map(both.filter(isEvaluation).map((issue) => [issue.number, issue])).values()];
+}
+
+function watchActive() {
+  clearTimeout(state.timer);
+  if (!state.runs?.some((run) => ACTIVE.has(run.status))) return;
+  state.timer = setTimeout(async () => {
+    if (document.hidden) {
+      watchActive();
+      return;
+    }
+    try {
+      state.runs = visibleRuns(await github("/actions/workflows/evaluate.yml/runs?actor=Q-1844&per_page=30"));
+      if (!state.runs.some((run) => ACTIVE.has(run.status))) {
+        void refresh();
+        return;
+      }
+      renderRuns();
+      void renderProgress();
+      watchActive();
+    } catch {
+      $("sync-status").textContent = "运行状态暂未更新，可在 GitHub 查看";
+    }
+  }, 60_000);
+}
+
+async function refresh() {
+  if (state.busy) return;
+  state.busy = true;
+  clearTimeout(state.timer);
+  $("refresh").disabled = true;
+  $("sync-status").textContent = "正在同步 GitHub";
+  try {
+    const [tasks, runs, releases, index] = await Promise.allSettled([
+      openTasks(), github("/actions/workflows/evaluate.yml/runs?actor=Q-1844&per_page=30"),
+      github("/releases?per_page=30"), json(INDEX)
+    ]);
+    if (tasks.status === "fulfilled") state.tasks = tasks.value;
+    if (runs.status === "fulfilled") state.runs = visibleRuns(runs.value);
+    if (releases.status === "fulfilled") {
+      state.releases = releases.value.filter((item) => RELEASE_TAG.test(item.tag_name) && !item.draft);
+    }
+    if (index.status === "fulfilled" && index.value?.schema === 1 && index.value.results) {
+      state.index = index.value.results;
+    }
+    renderTasks();
+    renderRuns();
+    renderHistory();
+    const failures = [tasks, runs, releases].filter((item) => item.status === "rejected");
+    const limited = failures.some((item) => item.reason?.limited);
+    $("sync-status").textContent = limited ? "GitHub 读取已限流，可直接使用原生入口"
+      : failures.length ? "部分记录暂未更新，可在 GitHub 查看"
+      : `最近同步 ${times.format(Date.now())} · 北京时间`;
+    if (!limited) {
+      void renderProgress();
+      watchActive();
+    }
+  } finally {
+    state.busy = false;
+    $("refresh").disabled = false;
+  }
+}
+
+function updateSelection() {
+  const preset = $("preset-link");
+  preset.hidden = selected.size === 0;
+  $("model-count").textContent = selected.size ? `已选 ${selected.size} 项` : "可多选";
+  $("model-note").textContent = selected.size ? "在 GitHub 补充提示词并确认公开。" : "也可以直接在任务表单里选择。";
+  if (!selected.size) return;
+  const url = new URL(GITHUB + "/issues/new");
+  const chosen = [...MODELS].filter(([id]) => selected.has(id)).map(([id, brand]) => `${brand} · ${id}`).join(", ");
+  url.searchParams.set("title", "[公开评测] ");
+  url.searchParams.set("body", [
+    "### 执行方式", "仅保存，手动执行",
+    "### 公开确认", "- [ ] 我确认提示词、参考文件和模型回复均可公开",
+    "### 模型", chosen,
+    "### 最早执行时间", "_No response_",
+    "### 参考文件", "_No response_",
+    "### 原始提示词", ""
+  ].join("\n\n"));
+  preset.href = url.href;
+}
+
+function markNavigation() {
+  const target = ["#queue", "#progress", "#history"].includes(location.hash) ? location.hash : "#overview";
+  for (const item of document.querySelectorAll(".nav-item")) {
+    const active = item.hash === target;
+    item.classList.toggle("active", active);
+    if (active) item.setAttribute("aria-current", "location");
+    else item.removeAttribute("aria-current");
+  }
+}
+
+for (const item of document.querySelectorAll("[data-model]")) {
+  item.addEventListener("click", () => {
+    const id = item.dataset.model;
+    if (selected.has(id)) selected.delete(id);
+    else selected.add(id);
+    item.setAttribute("aria-pressed", String(selected.has(id)));
+    updateSelection();
+  });
+}
+for (const item of document.querySelectorAll("[data-filter]")) {
+  item.addEventListener("click", () => {
+    state.filter = item.dataset.filter;
+    for (const button of document.querySelectorAll("[data-filter]")) {
+      button.setAttribute("aria-pressed", String(item === button));
+    }
+    renderHistory();
+  });
+}
+window.addEventListener("hashchange", markNavigation);
+$("refresh").addEventListener("click", refresh);
+markNavigation();
+void refresh();
