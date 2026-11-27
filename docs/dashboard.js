@@ -1,7 +1,7 @@
 const REPOSITORY = "Q-1844/zeekeai-public-evaluation";
 const GITHUB = `https://github.com/${REPOSITORY}`;
 const API = `https://api.github.com/repos/${REPOSITORY}`;
-const INDEX = `https://raw.githubusercontent.com/${REPOSITORY}/dashboard-data/results.json`;
+const INDEX = API + "/contents/results.json?ref=dashboard-data";
 const OWNER = 224496659;
 const ACTIONS_BOT = 41898282;
 const MODELS = new Map([
@@ -310,7 +310,7 @@ function watchActive() {
     } catch {
       $("sync-status").textContent = "运行状态暂未更新，可在 GitHub 查看";
     }
-  }, 60_000);
+  }, 135_000);
 }
 
 async function refresh() {
@@ -322,7 +322,7 @@ async function refresh() {
   try {
     const [tasks, runs, releases, index] = await Promise.allSettled([
       openTasks(), github("/actions/workflows/evaluate.yml/runs?actor=Q-1844&per_page=30"),
-      github("/releases?per_page=30"), json(INDEX)
+      github("/releases?per_page=30"), json(INDEX, "application/vnd.github.raw+json")
     ]);
     if (tasks.status === "fulfilled") state.tasks = tasks.value;
     if (runs.status === "fulfilled") state.runs = visibleRuns(runs.value);
