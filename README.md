@@ -31,6 +31,14 @@ Actions 手动模式 `fixture` 在真实的 GitHub 公开仓库创建验收 Issu
 
 默认没有 cron。确认适合长期运行后，才在工作流启用北京时间 00:17、08:17、16:17 的计划触发，并设置 `ZEEKE_PUBLIC_SCHEDULE=true`。空队列跳过浏览器和依赖安装。暂停提交即运行可设置 `ZEEKE_PUBLIC_AUTO_START=false`。
 
+### 已完成的验收
+
+| 验收 | 结果 |
+| --- | --- |
+| [模拟浏览器运行](https://github.com/Q-1844/zeekeai-public-evaluation/actions/runs/46021545044) | 公开 Issue、合成 TXT、回复完整性及三种下载验证通过，使用 0 点 |
+| [真实站点运行](https://github.com/Q-1844/zeekeai-public-evaluation/actions/runs/46021756973) | DeepSeek 单次提交，读取 TXT 标记，原生 Markdown 626 字符，74.62 秒，站点显示 1 点 |
+| [真实结果下载](https://github.com/Q-1844/zeekeai-public-evaluation/releases/tag/evaluation-46021756973-1) | Markdown、JSON、ZIP 均已从公开链接下载并核对 |
+
 ## 免费资源和使用条款
 
 工作流固定使用公开仓库的标准 GitHub 托管 Linux runner。结果通过 Releases 的三个小文件交付，每个上限 8 MiB。工作流没有配置 Actions 制品存储、缓存、Git LFS、付费或自托管运行器。Actions 账户预算可在 GitHub 账单中设置达到限额时停止使用，取决于账号和预算范围。本项目不修改账号预算或给 ZEEKEAI 充值。
