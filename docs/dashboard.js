@@ -60,6 +60,10 @@ async function json(url, accept = "application/json") {
     const error = new Error("HTTP " + response.status);
     error.status = response.status;
     error.limited = response.status === 429 || response.headers.get("x-ratelimit-remaining") === "0";
+    if (response.status === 403 && !error.limited) {
+      const detail = await response.json().catch(() => null);
+      error.limited = typeof detail?.message === "string" && /rate limit/i.test(detail.message);
+    }
     throw error;
   }
   return response.json();
@@ -333,9 +337,11 @@ async function refresh() {
     renderHistory();
     const failures = [tasks, runs, releases].filter((item) => item.status === "rejected");
     const limited = failures.some((item) => item.reason?.limited);
+    const sync = `最近同步 ${times.format(Date.now())} · 北京时间`;
+    const needsMetrics = state.releases?.some((item) => !state.index[item.tag_name]);
     $("sync-status").textContent = limited ? "GitHub 读取已限流，可直接使用原生入口"
       : failures.length ? "部分记录暂未更新，可在 GitHub 查看"
-      : `最近同步 ${times.format(Date.now())} · 北京时间`;
+      : needsMetrics ? sync + " · 结果指标待同步" : sync;
     if (!limited) {
       void renderProgress();
       watchActive();
