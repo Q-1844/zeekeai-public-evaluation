@@ -84,7 +84,16 @@ function taskFields(issue) {
   for (const match of body.matchAll(/^### (执行方式|模型|最早执行时间)\r?\n\r?\n([^\r\n]+)/gm)) {
     fields[match[1]] = match[2].trim();
   }
-  const models = [...MODELS].filter(([id]) => fields["模型"]?.includes(id)).map(([, brand]) => brand);
+  const counts = new Map();
+  const repeatField = /^### 重复次数\r?\n\r?\n([\s\S]*?)(?=\r?\n\r?\n### 最早执行时间)/m.exec(body)?.[1] || "";
+  for (const line of repeatField.split(/\r?\n/)) {
+    const entry = /^([a-z0-9.-]+)\s*=\s*([1-9]|10)$/.exec(line.trim());
+    if (entry) counts.set(entry[1], Number(entry[2]));
+  }
+  const models = [...MODELS].filter(([id]) => fields["模型"]?.includes(id)).map(([id, brand]) => {
+    const count = counts.get(id);
+    return count > 1 ? `${brand} ×${count}` : brand;
+  });
   const time = fields["最早执行时间"];
   const review = issue.labels?.some((label) => label.name === "zeeke-eval-review");
   if (review) return { label: "需核对 / 已领取", kind: "review", description: models.join(" · "), review: true };
@@ -210,7 +219,18 @@ function releaseFormat(asset, tag, ext) {
 function summarize(record) {
   const tasks = Array.isArray(record?.tasks) ? record.tasks : [];
   const cases = tasks.flatMap((task) => Array.isArray(task.cases) ? task.cases : []);
-  const models = [...new Set(cases.map((item) => item.model).filter((id) => MODELS.has(id)))];
+  const counts = new Map();
+  for (const item of cases) {
+    if (!MODELS.has(item.model)) continue;
+    const totals = counts.get(item.model) || { planned: 0, completed: 0 };
+    totals.planned += 1;
+    if (item.state === "done") totals.completed += 1;
+    counts.set(item.model, totals);
+  }
+  const models = [...counts].map(([model, { planned, completed }]) => {
+    if (planned === 1) return model;
+    return completed === planned ? `${model} ×${planned}` : `${model} ${completed}/${planned} 次`;
+  });
   const durations = cases.map((item) => item.seconds).filter((value) => Number.isFinite(value) && value >= 0);
   const points = cases.map((item) => item.points).filter((value) => Number.isSafeInteger(value) && value >= 0);
   return {

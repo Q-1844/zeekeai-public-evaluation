@@ -14,6 +14,7 @@ from scripts import adapter
 from scripts.common import Stop, allowed, error_code, unique_visible, visible
 from .store import Store
 
+CASE_TIME_BUFFER = 15 * 60
 DB_PATH = "data/evaluations.sqlite3"
 
 
@@ -109,12 +110,14 @@ def site_session():
             browser.close()
 
 
-def run_task(store, task, open_site=site_session, before_send=None):
+def run_task(store, task, open_site=site_session, before_send=None, deadline=None):
     task_id = task["id"]
     try:
         with open_site() as site:
             for case in task["cases"]:
                 number, model = case["ordinal"], case["model"]
+                if deadline is not None and deadline - time.monotonic() < CASE_TIME_BUFFER:
+                    raise Stop("RUN_TIME_BUDGET_EXHAUSTED")
                 if number:
                     time.sleep(5)
                 store.case_step(task_id, number, "pending", "preparing")

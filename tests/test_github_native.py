@@ -7,13 +7,18 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 from evaluation import github_native as native
+from evaluation.store import Invalid, Store
+from evaluation.worker import run_task
 from scripts.common import Stop
+from tools.dashboard_index import parse_report
 
 
 def form(mode="仅保存，手动执行", time="_No response_", paths=native.FIXTURE,
-         prompt="第一行\n\n### 原始提示词\n\n保留此段\n "):
+         prompt="第一行\n\n### 原始提示词\n\n保留此段\n ", repeats=None):
+    repeat_field = f"### 重复次数\n\n{repeats}\n\n" if repeats is not None else ""
     return (f"### 执行方式\n\n{mode}\n\n### 公开确认\n\n- [x] {native.CONSENT}\n\n"
             "### 模型\n\nDeepSeek · deepseek-v4.1-flash, Gemini · gemini-4-argon\n\n"
+            f"{repeat_field}"
             f"### 最早执行时间\n\n{time}\n\n"
             f"### 参考文件\n\n{paths}\n\n"
             f"### 原始提示词\n\n{prompt}")
@@ -177,6 +182,74 @@ class NativeTests(unittest.TestCase):
         client.items[1]["state"] = "open"
         self.assertEqual(native.execute(client, [task], self.root, fake_site), 1)
         self.assertEqual(len(send_count), 1)
+
+    def test_repetitions_run_independently_and_keep_every_export(self):
+        body = form(repeats="deepseek-v4.1-flash=10\ngemini-4-argon = 2")
+        client = GitHubFixture([issue(body=body)])
+        task = native.prepare(client, "workflow_dispatch", "issue", "1", "1")[0]
+        sent = []
+
+        @contextmanager
+        def fake_site():
+            class Site:
+                def run(self, model, prompt, attachments, record_send):
+                    record_send()
+                    sent.append((model, prompt, attachments))
+                    return {"reply": f"回复 {len(sent)}", "reply_format": "markdown",
+                            "model_ui_after": model, "cost_points": 1, "duration_seconds": len(sent)}
+            yield Site()
+
+        with patch("evaluation.worker.time.sleep"):
+            self.assertEqual(native.execute(client, [task], self.root, fake_site), 0)
+        self.assertEqual([item[0] for item in sent], ["deepseek-v4.1-flash"] * 10 + ["gemini-4-argon"] * 2)
+        self.assertTrue(all(prompt == task["prompt"] and files == [("acceptance-fixture.txt", b"FIXTURE_TOKEN\n")]
+                            for _, prompt, files in sent))
+        downloads = self.root / "results"
+        raw = json.loads((downloads / "zeekeai-results-123-1.json").read_text())
+        cases = raw[0]["cases"]
+        self.assertEqual([(case["iteration"], case["iterations"]) for case in cases],
+                         [(i, 10) for i in range(1, 11)] + [(1, 2), (2, 2)])
+        self.assertEqual([case["result"]["duration_seconds"] for case in cases], list(range(1, 13)))
+        self.assertEqual(sum(case["result"]["cost_points"] for case in cases), 12)
+        text = (downloads / "zeekeai-results-123-1.md").read_text()
+        self.assertIn("## deepseek-v4.1-flash · 第 10/10 次", text)
+        with ZipFile(downloads / "zeekeai-results-123-1.zip") as archive:
+            self.assertEqual(archive.read("issue-1/deepseek-v4.1-flash-run-01.md").decode(), "回复 1")
+            self.assertEqual(archive.read("issue-1/deepseek-v4.1-flash-run-10.md").decode(), "回复 10")
+            self.assertEqual(archive.read("issue-1/gemini-4-argon-run-02.md").decode(), "回复 12")
+        self.assertEqual(len(parse_report(raw)["tasks"][0]["cases"]), 12)
+
+    def test_repeat_validation_legacy_default_and_execution_window(self):
+        for repeats in ("deepseek-v4.1-flash=0", "deepseek-v4.1-flash=11", "deepseek-v4.1-flash=1.5",
+                        "unknown=2", "deepseek-v4.1-flash=2\ndeepseek-v4.1-flash=3"):
+            with self.subTest(repeats=repeats), self.assertRaisesRegex(Stop, "ISSUE_REPEAT_COUNT_INVALID"):
+                native.parse_issue(issue(body=form(repeats=repeats)), "owner")
+        for repeats in (None, "_No response_"):
+            self.assertEqual(native.parse_issue(issue(body=form(repeats=repeats)), "owner")["repetitions"], {})
+        task = native.parse_issue(issue(body=form(repeats="deepseek-v4.1-flash=2")), "owner")
+        store = Store(self.root / "window.sqlite3")
+        with self.assertRaises(Invalid):
+            store.save(dict(task, mode="queued", repetitions={"deepseek-v4.1-flash": True}), [])
+        store.save(dict(task, mode="queued"), [])
+        queued = store.claim(False)
+        sent = []
+
+        @contextmanager
+        def fake_site():
+            class Site:
+                def run(self, model, prompt, attachments, record_send):
+                    record_send()
+                    sent.append(model)
+                    return {"reply": "已保存的回复", "model_ui_after": model}
+            yield Site()
+
+        with patch("evaluation.worker.time.monotonic", side_effect=[0, 150]):
+            run_task(store, queued, fake_site, deadline=1000)
+        result = store.get(queued["id"])
+        self.assertEqual(sent, ["deepseek-v4.1-flash"])
+        self.assertEqual([case["state"] for case in result["cases"]], ["done", "skipped", "skipped"])
+        self.assertEqual(result["cases"][0]["result"]["reply"], "已保存的回复")
+        self.assertEqual(result["error"], "RUN_TIME_BUDGET_EXHAUSTED")
 
     def test_edit_during_preparation_stops_before_send(self):
         client = GitHubFixture([issue()])

@@ -4,6 +4,7 @@ import json
 import os
 import re
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from urllib.error import HTTPError
@@ -11,7 +12,7 @@ from urllib.parse import quote, urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from scripts.common import Stop, error_code, write_json
-from .store import BEIJING, MAX_FILE, MAX_TOTAL, MODELS, Invalid, Store
+from .store import BEIJING, MAX_FILE, MAX_REPEATS, MAX_TOTAL, MODELS, Invalid, Store
 
 ROOT = Path("artifacts/github-native")
 REPOSITORY = "Q-1844/zeekeai-public-evaluation"
@@ -20,6 +21,7 @@ OWNER_ID = 224496659
 REPOSITORY_ID = 1474567889
 TITLE = "[公开评测] "
 CONSENT = "我确认提示词、参考文件和模型回复均可公开"
+EXECUTION_WINDOW = 320 * 60
 OUTPUT_CAP = 8 * 1024 * 1024
 RUNNING = "zeeke-eval-review"
 CLAIM = "<!-- zeeke-evaluation-claim:"
@@ -35,6 +37,7 @@ FORM = re.compile(
     rf"\A### 执行方式{NL}{NL}(?P<mode>[^\r\n]+){NL}{NL}"
     rf"### 公开确认{NL}{NL}- \[x\] {CONSENT}{NL}{NL}"
     rf"### 模型{NL}{NL}(?P<models>[^\r\n]+){NL}{NL}"
+    rf"(?:### 重复次数{NL}{NL}(?P<repetitions>.*?){NL}{NL})?"
     rf"### 最早执行时间{NL}{NL}(?P<time>[^\r\n]*){NL}{NL}"
     rf"### 参考文件{NL}{NL}(?P<files>.*?){NL}{NL}"
     rf"### 原始提示词{NL}{NL}(?P<prompt>.*)\Z",
@@ -169,6 +172,18 @@ def parse_issue(issue, owner):
     models = [MODEL_OPTIONS[option] for option in options]
     if not set(models).issubset(MODELS):
         raise Stop("ISSUE_MODEL_INVALID")
+    repetitions = {}
+    for line in optional(match["repetitions"] or "").splitlines():
+        if not line.strip():
+            continue
+        pair = re.fullmatch(r"([a-z0-9.-]+)[ \t]*=[ \t]*([1-9][0-9]?)", line.strip())
+        if not pair:
+            raise Stop("ISSUE_REPEAT_COUNT_INVALID")
+        model, raw_count = pair.groups()
+        count = int(raw_count)
+        if model not in models or model in repetitions or not 1 <= count <= MAX_REPEATS:
+            raise Stop("ISSUE_REPEAT_COUNT_INVALID")
+        repetitions[model] = count
     when = optional(match["time"])
     due = None
     if when:
@@ -194,7 +209,7 @@ def parse_issue(issue, owner):
         raise Stop("ISSUE_TITLE_OR_PROMPT_INVALID")
     fingerprint = hashlib.sha256((title + "\x00" + body).encode()).hexdigest()
     return {"number": issue["number"], "actor": owner, "title": name, "prompt": prompt,
-            "models": models, "mode": mode, "due": due.isoformat() if due else None,
+            "models": models, "repetitions": repetitions, "mode": mode, "due": due.isoformat() if due else None,
             "paths": paths, "fingerprint": fingerprint}
 
 
@@ -223,33 +238,38 @@ def digest_status(task, report, client):
     actual = [case["result"] for case in report["cases"] if case["result"] is not None]
     result = {"issue": task["number"], "state": state, "reason": report["error"],
               "synthetic_fixture": bool(task.get("synthetic_fixture")),
-              "model_count": len(report["cases"]), "saved_count": len(actual),
+              "planned_count": len(report["cases"]), "saved_count": len(actual),
               "confirmed_points": sum(item["cost_points"] for item in actual),
               "cost_unknown": any(case["state"] == "uncertain" for case in report["cases"])}
     if task.get("acceptance"):
-        reply = actual[0]["reply"] if actual else ""
         marker = client.file(FIXTURE).decode().strip()
+        replies = [item["reply"] for item in actual]
+        planned = len(report["cases"])
+        sent = sum(case["state"] in ("done", "uncertain") for case in report["cases"])
         acceptance = {
-            "attachment_marker": marker in reply,
-            "end_marker": f"END_{client.run}" in reply,
-            "reply_characters": len(reply),
-            "native_markdown": bool(actual and actual[0]["reply_format"] == "markdown"),
-            "web_search_off": bool(actual and actual[0]["web_search_ui"] == "OFF_CONFIRMED_UI"),
-            "duration_seconds": actual[0]["duration_seconds"] if actual else None,
-            "exactly_one_send": sum(c["state"] in ("done", "uncertain") for c in report["cases"]) == 1,
+            "attachment_marker": bool(replies) and all(marker in reply for reply in replies),
+            "end_marker": bool(replies) and all(f"END_{client.run}" in reply for reply in replies),
+            "reply_characters": min(map(len, replies), default=0),
+            "native_markdown": bool(actual) and all(item["reply_format"] == "markdown" for item in actual),
+            "web_search_off": bool(actual) and all(item["web_search_ui"] == "OFF_CONFIRMED_UI" for item in actual),
+            "duration_seconds": sum(item["duration_seconds"] for item in actual),
+            "planned_count": planned,
+            "sent_count": sent,
         }
         result["acceptance"] = acceptance
-        if (not all(acceptance[key] for key in ("attachment_marker", "end_marker", "native_markdown",
-                                                "web_search_off", "exactly_one_send"))
-                or acceptance["reply_characters"] < 350):
-            result.update(state="failed", reason="SYNTHETIC_REPLY_CHECK_FAILED")
+        if (sent != planned or len(actual) != planned or acceptance["reply_characters"] < 350
+                or not all(acceptance[key] for key in ("attachment_marker", "end_marker", "native_markdown",
+                                                       "web_search_off"))):
+            result.update(state="failed", reason=report["error"] or "SYNTHETIC_REPLY_CHECK_FAILED")
     return result
 
 
 def acceptance_issue(client, fixture=False):
+    repeat_field = "### 重复次数\n\ndeepseek-v4.1-flash=2\n\n" if fixture else ""
     body = ("### 执行方式\n\n仅保存，手动执行\n\n"
             f"### 公开确认\n\n- [X] {CONSENT}\n\n"
             "### 模型\n\nDeepSeek · deepseek-v4.1-flash\n\n"
+            f"{repeat_field}"
             "### 最早执行时间\n\n_No response_\n\n"
             f"### 参考文件\n\n{FIXTURE}\n\n"
             "### 原始提示词\n\n"
@@ -361,7 +381,7 @@ def release_results(client, root, progress):
 
 
 def execute(client, tasks, root=ROOT, open_site=None):
-    from .worker import run_task, site_session
+    from .worker import CASE_TIME_BUFFER, run_task, site_session
 
     fixture = bool(tasks) and all(task.get("synthetic_fixture") for task in tasks)
     if fixture and open_site is None:
@@ -374,7 +394,11 @@ def execute(client, tasks, root=ROOT, open_site=None):
     results = root / "results"
     journal = root / "journal.json"
     progress, reports = [], []
+    deadline = time.monotonic() + EXECUTION_WINDOW
     for task in tasks:
+        if deadline - time.monotonic() < CASE_TIME_BUFFER:
+            print("Execution window ended. Remaining issues were not claimed.")
+            return 0
         number = task["number"]
         claimed = False
         try:
@@ -392,7 +416,7 @@ def execute(client, tasks, root=ROOT, open_site=None):
                 raise Stop("LOCAL_QUEUE_CLAIM_FAILED")
             client.attach_claim(number)
             claimed = True
-            run_task(store, queued, site, before_send=lambda: check_same(client, task))
+            run_task(store, queued, site, before_send=lambda: check_same(client, task), deadline=deadline)
             report = store.get(queued["id"])
             report.update(github_issue=number, github_commit=client.sha, reference_files=file_info,
                           issue_execution_mode=task["mode"], issue_earliest_at_utc=task["due"],
@@ -438,7 +462,7 @@ def finalize(client, tasks, root=ROOT):
         if "confirmed_points" in item:
             points = item["confirmed_points"]
             suffix = "。实际总点数待核对。" if item["cost_unknown"] else "。"
-            message.append(f"已保存 {item['saved_count']}/{item['model_count']} 个模型，确认 {points} 点{suffix}")
+            message.append(f"已保存 {item['saved_count']}/{item['planned_count']} 次测试，确认 {points} 点{suffix}")
         if item.get("reason"):
             message.append(f"状态码：`{item['reason']}`。")
         if item.get("acceptance"):

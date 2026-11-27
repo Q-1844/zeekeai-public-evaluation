@@ -5,6 +5,7 @@ const WEB = `https://github.com/${REPOSITORY}`;
 const API_HOST = "https://api.github.com";
 const API = `${API_HOST}/repos/${REPOSITORY}`;
 const OWNER_ID = 224496659;
+const MAX_REPEATS = 10;
 const MODELS = new Map([
   ["gemini-4-argon", "Gemini"], ["glm-5.3", "GLM"], ["kimi-k3.1-pro", "Kimi"],
   ["qwen3.8-max", "Qwen"], ["deepseek-v4.1-flash", "DeepSeek"]
@@ -25,6 +26,24 @@ const auth = $("task-auth");
 const direct = $("direct-submit");
 const fallback = $("github-submit");
 const selectable = [...$("task-models").querySelectorAll("input")];
+const repeatList = $("task-repeat-list");
+const repeatFields = new Map();
+for (const [model, brand] of MODELS) {
+  const row = document.createElement("label");
+  row.hidden = true;
+  const text = document.createElement("span");
+  text.textContent = `${brand} 次数`;
+  const input = document.createElement("input");
+  input.type = "number";
+  input.min = "1";
+  input.max = String(MAX_REPEATS);
+  input.step = "1";
+  input.defaultValue = "1";
+  input.inputMode = "numeric";
+  row.append(text, input);
+  repeatList.append(row);
+  repeatFields.set(model, { row, input });
+}
 const canSubmit = window.top === window && location.origin === HOST
   && [ROOT_PATH, ROOT_PATH + "index.html"].includes(location.pathname);
 let busy = false;
@@ -54,8 +73,18 @@ function chosenModels() {
 }
 
 function updateModels() {
-  const count = chosenModels().length;
-  $("task-model-count").textContent = count ? `已选 ${count} 项` : "可多选";
+  const models = new Set(chosenModels());
+  repeatList.hidden = models.size === 0;
+  let total = 0;
+  let valid = true;
+  for (const [model, { row, input }] of repeatFields) {
+    row.hidden = !models.has(model);
+    if (row.hidden) continue;
+    const count = input.valueAsNumber;
+    valid &&= Number.isInteger(count) && count >= 1 && count <= MAX_REPEATS;
+    total += count;
+  }
+  $("task-model-count").textContent = models.size ? `已选 ${models.size} 项${valid ? ` · 共 ${total} 次` : ""}` : "可多选";
 }
 
 function updateTime() {
@@ -129,6 +158,16 @@ function taskData() {
     selectable[0].focus();
     throw new Error("至少选择一个评测模型。");
   }
+  const repetitions = [];
+  for (const model of models) {
+    const { input } = repeatFields.get(model);
+    const count = input.valueAsNumber;
+    if (!Number.isInteger(count) || count < 1 || count > MAX_REPEATS) {
+      input.focus();
+      throw new Error(`${MODELS.get(model)} 的重复次数须为 1 至 ${MAX_REPEATS} 的整数。`);
+    }
+    if (count > 1) repetitions.push(`${model}=${count}`);
+  }
   if (paths.length > 3 || paths.some((path) => !validPath(path))
       || new Set(paths.map(last)).size !== paths.length) {
     fileInput.focus();
@@ -147,6 +186,7 @@ function taskData() {
   const body = [
     "### 执行方式", MODES.get(mode), "### 公开确认", "- [X] " + PUBLIC,
     "### 模型", models.map((id) => `${MODELS.get(id)} · ${id}`).join(", "),
+    ...(repetitions.length ? ["### 重复次数", repetitions.join("\n")] : []),
     "### 最早执行时间", mode === "scheduled" && clock ? clock.replace("T", " ") : EMPTY,
     "### 参考文件", paths.join("\n") || EMPTY, "### 原始提示词", prompt
   ].join("\n\n");
@@ -373,6 +413,7 @@ dialog.addEventListener("close", () => {
 });
 window.addEventListener("pagehide", () => { tokenInput.value = ""; });
 $("task-models").addEventListener("change", updateModels);
+repeatList.addEventListener("input", updateModels);
 modeInput.addEventListener("change", updateTime);
 $("browse-files").addEventListener("click", listFiles);
 $("copy-task").addEventListener("click", async () => {

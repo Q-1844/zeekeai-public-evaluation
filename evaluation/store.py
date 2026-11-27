@@ -1,6 +1,7 @@
 """SQLite queue and per-model send journal."""
 import json
 import sqlite3
+from collections import Counter
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -10,6 +11,7 @@ from zoneinfo import ZoneInfo
 from scripts.common import CATALOG
 
 MODELS = {key: CATALOG["models"][key]["brand"] for key in CATALOG["profiles"]["preferred"]}
+MAX_REPEATS = 10
 BEIJING = ZoneInfo("Asia/Shanghai")
 HOURS = (0, 8, 16)
 MINUTE = 17
@@ -103,6 +105,12 @@ class Store:
             item.pop("task_id")
             item["result"] = json.loads(item["result"]) if item["result"] is not None else None
             task["cases"].append(item)
+        totals = Counter(case["model"] for case in task["cases"])
+        occurrences = Counter()
+        for case in task["cases"]:
+            model = case["model"]
+            occurrences[model] += 1
+            case.update(iteration=occurrences[model], iterations=totals[model])
         task["files"] = [dict(f) for f in db.execute(
             "SELECT name, length(data) AS size FROM files WHERE task_id=? ORDER BY rowid", (task_id,)
         )]
@@ -146,6 +154,12 @@ class Store:
                 or any(not isinstance(model, str) or model not in MODELS for model in models)
                 or len(set(models)) != len(models)):
             raise Invalid("请选择一至五个列表内的模型。")
+        repetitions = payload.get("repetitions", {})
+        if (not isinstance(repetitions, dict) or any(
+                model not in models or type(count) is not int or not 1 <= count <= MAX_REPEATS
+                for model, count in repetitions.items())):
+            raise Invalid(f"所选模型的重复次数必须是 1 至 {MAX_REPEATS}。")
+        planned = [model for model in models for _ in range(repetitions.get(model, 1))]
         if mode not in ("draft", "scheduled", "queued"):
             raise Invalid("无效的执行方式。")
         if not isinstance(keep, list) or len(keep) > 3 or any(not isinstance(n, str) for n in keep):
@@ -197,7 +211,7 @@ class Store:
                 )
             db.executemany(
                 "INSERT INTO cases(task_id,ordinal,model) VALUES(?,?,?)",
-                ((task_id, i, model) for i, model in enumerate(models))
+                ((task_id, i, model) for i, model in enumerate(planned))
             )
             db.executemany("INSERT INTO files VALUES(?,?,?)", ((task_id, n, d) for n, d in attachments))
             return self._get(db, task_id)

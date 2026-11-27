@@ -16,6 +16,7 @@ API = f"https://api.github.com/repos/{REPO}"
 BRANCH = "dashboard-data"
 TAG = re.compile(r"evaluation-(\d+)-(\d+)")
 LIMIT = 8 * 1024 * 1024
+MAX_REPEATS = 10
 MODELS = set(json.loads(
     (Path(__file__).resolve().parents[1] / "config/models.json").read_text(encoding="utf-8")
 )["profiles"]["preferred"])
@@ -53,7 +54,7 @@ def parse_report(tasks):
         if (not isinstance(title, str) or not 1 <= len(title) <= 120
                 or type(issue) is not int or not 1 <= issue < 10**10
                 or not isinstance(source, str) or source not in ("zeekeai", "synthetic-fixture")
-                or not isinstance(cases, list) or not 1 <= len(cases) <= 5):
+                or not isinstance(cases, list) or not 1 <= len(cases) <= len(MODELS) * MAX_REPEATS):
             raise ValueError("unexpected public task metadata")
         items = []
         for case in cases:
@@ -69,7 +70,12 @@ def parse_report(tasks):
                     points = found_points
                 if type(found_time) in (float, int) and 0 <= found_time <= 86400 and math.isfinite(found_time):
                     seconds = round(found_time, 2)
-            items.append({"model": model, "state": state, "points": points, "seconds": seconds})
+            iteration, iterations = case.get("iteration", 1), case.get("iterations", 1)
+            if (type(iteration) is not int or type(iterations) is not int
+                    or not 1 <= iteration <= iterations <= MAX_REPEATS):
+                raise ValueError("invalid test iteration")
+            items.append({"model": model, "state": state, "points": points, "seconds": seconds,
+                          "iteration": iteration, "iterations": iterations})
         sources.add(source)
         public.append({"issue": issue, "title": title, "cases": items})
     if len(sources) != 1:

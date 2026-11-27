@@ -37,6 +37,12 @@ body:
         - DeepSeek · deepseek-v4.1-flash
     validations:
       required: true
+  - type: textarea
+    id: repetitions
+    attributes:
+      label: 重复次数
+      description: 为已选模型填写 1 至 10 次，每行填写 模型 ID=次数。没填写的模型执行 1 次。
+      placeholder: deepseek-v4.1-flash=10
   - type: input
     id: execution-time
     attributes:

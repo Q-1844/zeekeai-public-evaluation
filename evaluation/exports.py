@@ -19,7 +19,10 @@ def content(tasks, form):
                 sections.append("此结果由合成浏览器夹具生成。\n")
             for case in task["cases"]:
                 result = case["result"] or {}
-                sections.append(f"## {case['model']}\n")
+                iteration = case.get("iteration", 1)
+                total = case.get("iterations", 1)
+                label = f" · 第 {iteration}/{total} 次" if total > 1 else ""
+                sections.append(f"## {case['model']}{label}\n")
                 sections.append(
                     f"- 状态：{case['state']}\n"
                     f"- 点数：{result.get('cost_points', '未知')}\n"
@@ -40,7 +43,10 @@ def content(tasks, form):
                     result = case["result"]
                     if result:
                         ext = "md" if result["reply_format"] == "markdown" else "txt"
-                        archive.writestr(f"{folder}/{case['model']}.{ext}", result["reply"].encode("utf-8"))
+                        name = case["model"]
+                        if case.get("iterations", 1) > 1:
+                            name += f"-run-{case['iteration']:02d}"
+                        archive.writestr(f"{folder}/{name}.{ext}", result["reply"].encode("utf-8"))
     except BaseException:
         tmp.close()
         raise

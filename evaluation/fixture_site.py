@@ -29,12 +29,15 @@ CHAT_PAGE = """<!doctype html><html lang="zh"><meta charset="utf-8"><title>Fixtu
 <script>
 const $ = (id) => document.querySelector(id);
 let uploaded = "";
+let chatNumber = 0;
 const composer = $("textarea");
 $("#new").onclick = () => {
     $("#msgs").replaceChildren();
     composer.value = "";
     $("#chip").textContent = "";
+    $("input[type=file]").value = "";
     uploaded = "";
+    chatNumber += 1;
 };
 $("#web").onclick = () => { $("#web").title = "点击开启联网"; };
 $("input[type=file]").onchange = async event => {
@@ -64,7 +67,7 @@ composer.onkeydown = event => {
     composer.value = "";
     $("#send").hidden = true;
     $("#busy").hidden = false;
-    const reply = uploaded + "\\n" + "## 合成小节\\n此正文由验收页面产生，用来确认附件和结果的完整性。\\n".repeat(18)
+    const reply = uploaded + "\\n合成对话 " + chatNumber + "\\n" + "## 合成小节\\n此正文由验收页面产生，用来确认附件和结果的完整性。\\n".repeat(18)
                 + "\\n" + prompt.split("\\n").pop();
     setTimeout(() => { body.textContent = reply.slice(0, 20); }, 200);
     setTimeout(() => {

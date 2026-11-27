@@ -9,9 +9,9 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; connect-src https://api.github.com; img-src 'self' data:; base-uri 'none'; form-action 'none'">
   <title>ZEEKEAI · 评测工作台</title>
   <link rel="stylesheet" href="./dashboard.css?v=3">
-  <script src="./dashboard.js?v=4" type="module"></script>
-  <link rel="stylesheet" href="./task-form.css?v=1">
-  <script src="./task-form.js?v=1" type="module"></script>
+  <script src="./dashboard.js?v=5" type="module"></script>
+  <link rel="stylesheet" href="./task-form.css?v=2">
+  <script src="./task-form.js?v=2" type="module"></script>
 </head>
 <body>
   <a class="skip" href="#overview">跳到工作台</a>
@@ -162,6 +162,7 @@
                 <label><input type="checkbox" value="qwen3.8-max"><span>Qwen</span></label>
                 <label><input type="checkbox" value="deepseek-v4.1-flash"><span>DeepSeek</span></label>
               </div>
+              <div class="task-repeat-list" id="task-repeat-list" aria-label="各模型重复次数" hidden></div>
             </fieldset>
             <div class="task-field">
               <div class="task-label-row">
