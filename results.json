@@ -1,6 +1,23 @@
 {
   "schema": 1,
   "results": {
+    "evaluation-46026099615-1": {
+      "source": "synthetic-fixture",
+      "tasks": [
+        {
+          "issue": 3,
+          "title": "模拟浏览器验收 46026099615",
+          "cases": [
+            {
+              "model": "deepseek-v4.1-flash",
+              "state": "done",
+              "points": 0,
+              "seconds": 3.16
+            }
+          ]
+        }
+      ]
+    },
     "evaluation-46021756973-1": {
       "source": "zeekeai",
       "tasks": [
