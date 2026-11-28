@@ -1,6 +1,41 @@
 {
   "schema": 1,
   "results": {
+    "evaluation-46105029543-1": {
+      "source": "zeekeai",
+      "tasks": [
+        {
+          "issue": 8,
+          "title": "Gemini历史预测能力测试-02",
+          "cases": [
+            {
+              "model": "gemini-4-argon",
+              "state": "done",
+              "points": 22,
+              "seconds": 109.66,
+              "iteration": 1,
+              "iterations": 3
+            },
+            {
+              "model": "gemini-4-argon",
+              "state": "done",
+              "points": 26,
+              "seconds": 115.24,
+              "iteration": 2,
+              "iterations": 3
+            },
+            {
+              "model": "gemini-4-argon",
+              "state": "done",
+              "points": 17,
+              "seconds": 145.4,
+              "iteration": 3,
+              "iterations": 3
+            }
+          ]
+        }
+      ]
+    },
     "evaluation-46100483853-1": {
       "source": "zeekeai",
       "tasks": [
