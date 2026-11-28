@@ -1,6 +1,74 @@
 {
   "schema": 1,
   "results": {
+    "evaluation-46119171906-1": {
+      "source": "zeekeai",
+      "tasks": [
+        {
+          "issue": 10,
+          "title": "skill辅助预测",
+          "cases": [
+            {
+              "model": "gemini-4-argon",
+              "state": "done",
+              "points": 7,
+              "seconds": 135.91,
+              "subtask": 1,
+              "repetition": 1,
+              "round": 1
+            },
+            {
+              "model": "deepseek-v4.1-flash",
+              "state": "done",
+              "points": 7,
+              "seconds": 128.73,
+              "subtask": 2,
+              "repetition": 1,
+              "round": 1
+            },
+            {
+              "model": "deepseek-v4.1-flash",
+              "state": "done",
+              "points": 8,
+              "seconds": 198.94,
+              "subtask": 2,
+              "repetition": 2,
+              "round": 1
+            },
+            {
+              "model": "deepseek-v4.1-flash",
+              "state": "done",
+              "points": 6,
+              "seconds": 160.91,
+              "subtask": 2,
+              "repetition": 3,
+              "round": 1
+            },
+            {
+              "model": "deepseek-v4.1-flash",
+              "state": "done",
+              "points": 8,
+              "seconds": 136.43,
+              "subtask": 2,
+              "repetition": 4,
+              "round": 1
+            }
+          ],
+          "subtasks": [
+            {
+              "name": "小任务 1",
+              "repeats": 1,
+              "rounds": 1
+            },
+            {
+              "name": "小任务 2",
+              "repeats": 4,
+              "rounds": 1
+            }
+          ]
+        }
+      ]
+    },
     "evaluation-46115453042-1": {
       "source": "zeekeai",
       "tasks": [
