@@ -9,9 +9,9 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; connect-src https://api.github.com; img-src 'self' data:; base-uri 'none'; form-action 'none'">
   <title>ZEEKEAI · 评测工作台</title>
   <link rel="stylesheet" href="./dashboard.css?v=3">
-  <script src="./dashboard.js?v=6" type="module"></script>
-  <link rel="stylesheet" href="./task-form.css?v=2">
-  <script src="./task-form.js?v=2" type="module"></script>
+  <script src="./dashboard.js?v=7" type="module"></script>
+  <link rel="stylesheet" href="./task-form.css?v=3">
+  <script src="./task-form.js?v=3" type="module"></script>
 </head>
 <body>
   <a class="skip" href="#overview">跳到工作台</a>
@@ -192,12 +192,20 @@
         <label class="task-consent"><input type="checkbox" id="task-consent" required><span>我确认提示词、参考文件和模型回复均可公开</span></label>
         <section class="task-auth" id="task-auth" hidden aria-labelledby="task-auth-title">
           <div class="task-label-row"><h3 id="task-auth-title">用 GitHub 令牌直接提交</h3>
-            <a class="text-link" href="https://github.com/settings/personal-access-tokens/new?name=ZEEKEAI+Issue+submission&amp;target_name=Q-1844&amp;expires_in=7&amp;issues=write" target="_blank" rel="noreferrer">创建令牌 ↗</a>
+            <a class="text-link" href="https://github.com/settings/personal-access-tokens/new?name=ZEEKEAI+Issue+submission&amp;target_name=Q-1844&amp;expires_in=90&amp;issues=write" target="_blank" rel="noreferrer">创建令牌 ↗</a>
           </div>
-          <p>选择当前评测仓库，仅授予 Issues 的读写权限。令牌只用于本次提交。</p>
+          <p>选择当前评测仓库，仅授予 Issues 的读写权限。</p>
           <label class="task-field" for="task-token">细粒度访问令牌
             <input id="task-token" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false" placeholder="github_pat_…">
           </label>
+          <label class="task-consent task-remember">
+            <input type="checkbox" id="task-remember" checked>
+            <span>在此标签页内重复使用，刷新或关闭后清除</span>
+          </label>
+        </section>
+        <section class="task-auth task-session task-label-row" id="task-session" hidden aria-label="当前标签页授权">
+          <span>此标签页已授权直接提交</span>
+          <button type="button" class="task-text-button" id="task-clear-token">清除令牌</button>
         </section>
         <section class="task-auth" id="task-long" hidden aria-label="长草稿">
           <p>草稿较长。请复制完整正文，在 GitHub 粘贴后提交。</p>

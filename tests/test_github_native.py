@@ -2,11 +2,13 @@ import json
 import tempfile
 import unittest
 from contextlib import contextmanager
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 from zipfile import ZipFile
 
 from evaluation import github_native as native
+from evaluation.exports import content
 from evaluation.store import Invalid, Store
 from evaluation.worker import run_task
 from scripts.common import Stop
@@ -178,7 +180,9 @@ class NativeTests(unittest.TestCase):
         self.assertEqual(result["github_commit"], client.sha)
         self.assertIn("FIXTURE_TOKEN", (folder / "zeekeai-results-123-1.md").read_text())
         with ZipFile(folder / "zeekeai-results-123-1.zip") as archive:
-            self.assertEqual(archive.read(f"issue-{result['github_issue']}/prompt.txt").decode(), task["prompt"])
+            name = "deepseek-v4.1-flash-run-01.md"
+            self.assertEqual(archive.namelist(), [name])
+            self.assertEqual(archive.read(name).decode(), result["cases"][0]["result"]["reply"])
         client.items[1]["state"] = "open"
         self.assertEqual(native.execute(client, [task], self.root, fake_site), 1)
         self.assertEqual(len(send_count), 1)
@@ -214,10 +218,23 @@ class NativeTests(unittest.TestCase):
         text = (downloads / "zeekeai-results-123-1.md").read_text()
         self.assertIn("## deepseek-v4.1-flash · 第 10/10 次", text)
         with ZipFile(downloads / "zeekeai-results-123-1.zip") as archive:
-            self.assertEqual(archive.read("issue-1/deepseek-v4.1-flash-run-01.md").decode(), "回复 1")
-            self.assertEqual(archive.read("issue-1/deepseek-v4.1-flash-run-10.md").decode(), "回复 10")
-            self.assertEqual(archive.read("issue-1/gemini-4-argon-run-02.md").decode(), "回复 12")
+            names = [f"deepseek-v4.1-flash-run-{i:02d}.md" for i in range(1, 11)]
+            names += ["gemini-4-argon-run-01.md", "gemini-4-argon-run-02.md"]
+            self.assertEqual(archive.namelist(), names)
+            self.assertEqual([archive.read(name).decode() for name in names],
+                             [f"回复 {i}" for i in range(1, 13)])
         self.assertEqual(len(parse_report(raw)["tasks"][0]["cases"]), 12)
+
+    def test_zip_uses_issue_folders_for_multiple_tasks_and_keeps_plain_reply_bytes(self):
+        reply = "原始回复\r\n\n  "
+        case = {"model": "deepseek-v4.1-flash", "result": {"reply": reply, "reply_format": "text"}}
+        skipped = {**case, "iteration": 2, "result": None}
+        tasks = [{"github_issue": number, "cases": [case, skipped]} for number in (1, 2)]
+        with ZipFile(BytesIO(content(tasks, "zip"))) as archive:
+            names = [f"issue-{number}/deepseek-v4.1-flash-run-01.md" for number in (1, 2)]
+            self.assertEqual(archive.namelist(), names)
+            for name in names:
+                self.assertEqual(archive.read(name), reply.encode("utf-8"))
 
     def test_repeat_validation_legacy_default_and_execution_window(self):
         for repeats in ("deepseek-v4.1-flash=0", "deepseek-v4.1-flash=11", "deepseek-v4.1-flash=1.5",

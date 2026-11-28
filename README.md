@@ -23,9 +23,9 @@
 
 ## 在工作台直接提交
 
-1. 使用所有者账号 Q-1844 [创建短期细粒度令牌](https://github.com/settings/personal-access-tokens/new?name=ZEEKEAI+Issue+submission&target_name=Q-1844&expires_in=7&issues=write)。
+1. 使用所有者账号 Q-1844 [创建细粒度令牌](https://github.com/settings/personal-access-tokens/new?name=ZEEKEAI+Issue+submission&target_name=Q-1844&expires_in=90&issues=write)。链接预填 90 天有效期，可按需调整。
 2. 在 Repository access 选择 Only select repositories，只选 `zeekeai-public-evaluation`。仓库权限只需 Issues 的 Read and write，并保留 GitHub 默认的 Metadata 只读。
-3. 在工作台填写公开任务，选择「直接提交」。将令牌粘贴到本次提交的输入栏后确认。工作台以 GitHub API 核对所有者身份，令牌只在两次认证请求中使用。
+3. 在工作台填写公开任务，选择「直接提交」。首次粘贴令牌后确认。勾选「在此标签页内重复使用」后，可连续直接提交。工作台每次用 GitHub API 核对所有者身份。刷新、关闭或点击「清除令牌」后需要重新粘贴。
 4. 无令牌时选择「去 GitHub 确认」。两种方式都会创建同一格式的 Issue，后续执行和计费遵循同一评测流程。
 
 ## 提交和执行
@@ -35,7 +35,7 @@
 3. 选「提交后立即执行」会触发运行。选「仅保存，手动执行」先创建任务，再到 Actions 选 `mode=issue`，输入 Issue 编号并勾选 `confirm`。仅仓库所有者可以触发真实对话，第三方发帖、评论或提交 PR 不会启动真实任务。
 4. 选「定时队列」可填北京时间 `YYYY-MM-DD HH:MM` 作为最早可领时间。留空表示下次检查时可领。Actions 的 `mode=due` 可手动执行 1 至 3 项到期任务。尚未领取的任务可在 Issue 编辑或关闭取消。
 5. 已领取任务记录在 Issue 评论。若中断或点数待核对，先在 ZEEKEAI 核对，再关闭该 Issue 以继续其他任务。已领取的 Issue 不会重发。
-6. 完成后从 Issue 评论或 Releases 下载 Markdown、JSON、ZIP。每次测试串行新开一个对话，回复、耗时、点数和发送状态独立记录。ZIP 按次保存回复，例如 `deepseek-v4.1-flash-run-01.md`。JSON 提供 `iteration` 和 `iterations` 字段。运行窗口不足时停止开始下一次测试，已完成的结果仍会导出。模拟结果中的 0 点来自测试夹具。
+6. 完成后从 Issue 评论或 Releases 下载 Markdown、JSON、ZIP。Markdown 是整份汇总，JSON 包含原始提示词及每次测试的完整记录。ZIP 每条已保存回复各占一个 Markdown 文件，例如 `deepseek-v4.1-flash-run-01.md`、`deepseek-v4.1-flash-run-02.md`。单项任务可直接解压读取，批量导出按 Issue 分文件夹。每次测试串行新开一个对话，运行窗口不足时停止开始下一次测试，已完成的结果仍会导出。模拟结果中的 0 点来自测试夹具。
 
 ## 验收与长期调度
 

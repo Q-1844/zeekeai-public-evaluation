@@ -32,23 +32,15 @@ def content(tasks, form):
                     sections.append(f"- 错误：`{case['error']}`\n")
                 sections.append(result.get("reply", "") + "\n")
         return "\n".join(sections).encode("utf-8")
-    tmp = BytesIO()
-    try:
+    single_task = len(tasks) == 1
+    with BytesIO() as tmp:
         with ZipFile(tmp, "w", ZIP_DEFLATED) as archive:
             for task in tasks:
-                folder = f"issue-{task['github_issue']}"
-                archive.writestr(f"{folder}/prompt.txt", task["prompt"].encode("utf-8"))
-                archive.writestr(f"{folder}/task.json", as_json(task).encode("utf-8"))
+                prefix = "" if single_task else f"issue-{task['github_issue']}/"
                 for case in task["cases"]:
                     result = case["result"]
                     if result:
-                        ext = "md" if result["reply_format"] == "markdown" else "txt"
-                        name = case["model"]
-                        if case.get("iterations", 1) > 1:
-                            name += f"-run-{case['iteration']:02d}"
-                        archive.writestr(f"{folder}/{name}.{ext}", result["reply"].encode("utf-8"))
-    except BaseException:
-        tmp.close()
-        raise
-
-    return tmp.getvalue()
+                        iteration = case.get("iteration", 1)
+                        name = f"{prefix}{case['model']}-run-{iteration:02d}.md"
+                        archive.writestr(name, result["reply"].encode("utf-8"))
+        return tmp.getvalue()

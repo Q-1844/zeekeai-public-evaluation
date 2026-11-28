@@ -23,6 +23,7 @@ const fileInput = $("task-files");
 const modeInput = $("task-mode");
 const tokenInput = $("task-token");
 const auth = $("task-auth");
+const clearToken = $("task-clear-token");
 const direct = $("direct-submit");
 const fallback = $("github-submit");
 const selectable = [...$("task-models").querySelectorAll("input")];
@@ -52,6 +53,8 @@ let listedFiles = null;
 let outcomeUnknown = false;
 let formWasOpened = false;
 let draftSnapshot = null;
+let tabToken = "";
+let authRevision = 0;
 
 function note(text, error = false, issue = null) {
   const box = $("task-feedback");
@@ -97,6 +100,17 @@ function closeAuth() {
   tokenInput.value = "";
   auth.hidden = true;
   direct.textContent = "直接提交";
+}
+
+function setTabToken(value) {
+  tabToken = value;
+  $("task-session").hidden = !value;
+}
+
+function forgetTabToken() {
+  authRevision += 1;
+  setTabToken("");
+  tokenInput.value = "";
 }
 
 function resetTask() {
@@ -307,6 +321,7 @@ function setBusy(value) {
   busy = value;
   direct.disabled = value || outcomeUnknown;
   $("task-close").disabled = value;
+  clearToken.disabled = value;
   fallback.setAttribute("aria-disabled", String(value || outcomeUnknown));
   direct.textContent = value ? "提交中…" : auth.hidden ? "直接提交" : "确认提交";
 }
@@ -331,7 +346,7 @@ async function publish() {
   if (!canSubmit || busy || outcomeUnknown) return;
   const task = validated();
   if (!task) return;
-  if (auth.hidden) {
+  if (auth.hidden && !tabToken) {
     $("task-long").hidden = true;
     auth.hidden = false;
     direct.textContent = "确认提交";
@@ -339,7 +354,9 @@ async function publish() {
     tokenInput.focus();
     return;
   }
-  let token = tokenInput.value.trim();
+  const remember = !auth.hidden && $("task-remember").checked;
+  const revision = authRevision;
+  let token = auth.hidden ? tabToken : tokenInput.value.trim();
   tokenInput.value = "";
   if (!/^github_pat_[A-Za-z0-9_]{28,}$/.test(token)) {
     token = "";
@@ -353,11 +370,14 @@ async function publish() {
   try {
     const owner = await apiRequest(API_HOST + "/user", token);
     if (!owner.ok) {
-      note("GitHub 未接受该令牌。请检查是否有效，或去 GitHub 确认。", true);
+      if (owner.status === 401) forgetTabToken();
+      note(owner.status === 401 ? "GitHub 未接受该令牌。请重新授权，或去 GitHub 确认。"
+        : "暂时无法核对 GitHub 身份。请稍后重试，或去 GitHub 确认。", true);
       return;
     }
     const account = await owner.json();
     if (account.id !== OWNER_ID || account.login?.toLowerCase() !== "q-1844") {
+      forgetTabToken();
       note("只有仓库所有者 Q-1844 可以从工作台直接提交。", true);
       return;
     }
@@ -366,6 +386,7 @@ async function publish() {
     const response = await apiRequest(API + "/issues", token, task);
     if (response.status !== 201) {
       if ([401, 403, 404].includes(response.status)) {
+        forgetTabToken();
         note("GitHub 拒绝创建。请给当前仓库的令牌添加 Issues 读写权限，或去 GitHub 确认。", true);
       } else if (response.status === 422 || response.status === 429) {
         note("GitHub 暂未接受任务。请检查字段、稍后重试，或去 GitHub 确认。", true);
@@ -379,6 +400,7 @@ async function publish() {
       unknown();
       return;
     }
+    if (remember && revision === authRevision) setTabToken(token);
     resetTask();
     note("任务已提交到公开仓库。", false, issue.number);
     document.dispatchEvent(new Event("zeeke-task-created"));
@@ -405,13 +427,18 @@ form.addEventListener("input", (event) => {
 });
 fallback.addEventListener("click", prepareFallback);
 direct.addEventListener("click", publish);
+clearToken.addEventListener("click", () => {
+  forgetTabToken();
+  note("已清除本标签页的令牌。");
+  direct.focus();
+});
 $("task-close").addEventListener("click", () => { if (!busy) dialog.close(); });
 dialog.addEventListener("cancel", (event) => { if (busy) event.preventDefault(); });
 dialog.addEventListener("close", () => {
   closeAuth();
   if (!outcomeUnknown) note("");
 });
-window.addEventListener("pagehide", () => { tokenInput.value = ""; });
+window.addEventListener("pagehide", forgetTabToken);
 $("task-models").addEventListener("change", updateModels);
 repeatList.addEventListener("input", updateModels);
 modeInput.addEventListener("change", updateTime);

@@ -228,9 +228,9 @@ async function renderProgress() {
   }
 }
 
-function releaseFormat(asset, tag, ext) {
+function releaseFormat(asset, tag, ext, suffix = "") {
   const parts = RELEASE_TAG.exec(tag);
-  const name = parts && `zeekeai-results-${parts[1]}-${parts[2]}.${ext}`;
+  const name = parts && `zeekeai-results-${parts[1]}-${parts[2]}${suffix}.${ext}`;
   return name && asset?.name === name && asset.browser_download_url === `${GITHUB}/releases/download/${tag}/${name}`;
 }
 
@@ -285,7 +285,8 @@ function resultRow(release) {
   if (summary.pending) points.title = "实际总点数待核对";
   const buttons = node("div", undefined, "download-links");
   for (const [label, ext] of [["Markdown", "md"], ["JSON", "json"], ["ZIP", "zip"]]) {
-    const asset = release.assets?.find((item) => releaseFormat(item, tag, ext));
+    const individualZip = ext === "zip" && release.assets?.find((item) => releaseFormat(item, tag, ext, "-individual-md"));
+    const asset = individualZip || release.assets?.find((item) => releaseFormat(item, tag, ext));
     if (asset) {
       const download = link(label, asset.browser_download_url);
       download.setAttribute("aria-label", `下载 ${title} 的 ${label}`);
