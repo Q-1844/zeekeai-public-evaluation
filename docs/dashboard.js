@@ -8,6 +8,9 @@ const MODELS = new Map([
   ["gemini-4-argon", "Gemini"], ["glm-5.3", "GLM"], ["kimi-k3.1-pro", "Kimi"],
   ["qwen3.8-max", "Qwen"], ["deepseek-v4.1-flash", "DeepSeek"]
 ]);
+const RUNS_PATH = "/actions/workflows/evaluate.yml/runs?actor=Q-1844&per_page=30";
+const RUN_POLL_INTERVAL = 135_000;
+const RUN_RETURN_INTERVAL = 30_000;
 const ACTIVE = new Set(["queued", "in_progress", "requested", "waiting", "pending"]);
 const RELEASE_TAG = /^evaluation-(\d+)-(\d+)$/;
 const PHASES = new Map([
@@ -25,7 +28,10 @@ const times = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
 });
 const $ = (id) => document.getElementById(id);
-const state = { tasks: null, runs: null, releases: null, index: {}, filter: "all", busy: false, timer: null };
+const state = {
+  tasks: null, runs: null, releases: null, index: {}, filter: "all", busy: false,
+  timer: null, checkingRuns: false, lastRunCheck: 0, retryAt: 0
+};
 const selected = new Set();
 
 function node(name, text, classes) {
@@ -52,9 +58,9 @@ function seconds(value) {
 function message(text) { return node("p", text, "data-message"); }
 function badge(text, type = "") { return node("span", text, "badge " + type); }
 
-async function json(url, accept = "application/json") {
+async function json(url, accept = "application/json", cache = "default") {
   const response = await fetch(url, {
-    credentials: "omit", headers: { Accept: accept }, signal: AbortSignal.timeout(9000)
+    credentials: "omit", cache, headers: { Accept: accept }, signal: AbortSignal.timeout(9000)
   });
   if (!response.ok) {
     const error = new Error("HTTP " + response.status);
@@ -64,6 +70,13 @@ async function json(url, accept = "application/json") {
       const detail = await response.json().catch(() => null);
       error.limited = typeof detail?.message === "string" && /rate limit/i.test(detail.message);
     }
+    if (error.limited) {
+      const reset = Number(response.headers.get("x-ratelimit-reset")) * 1000;
+      const delay = Number(response.headers.get("retry-after")) * 1000;
+      const now = Date.now();
+      const retry = delay > 0 ? now + delay : reset > now ? reset + 2000 : now + 15 * 60_000;
+      state.retryAt = Math.max(state.retryAt, retry);
+    }
     throw error;
   }
   return response.json();
@@ -71,6 +84,11 @@ async function json(url, accept = "application/json") {
 
 async function github(path) {
   return json(API + path, "application/vnd.github+json");
+}
+
+function getRuns() {
+  state.lastRunCheck = Date.now();
+  return json(API + RUNS_PATH, "application/vnd.github+json", "no-cache");
 }
 
 function isEvaluation(issue) {
@@ -310,27 +328,40 @@ async function openTasks() {
   return [...new Map(both.filter(isEvaluation).map((issue) => [issue.number, issue])).values()];
 }
 
-function watchActive() {
+function watchRuns(delay = RUN_POLL_INTERVAL) {
   clearTimeout(state.timer);
-  if (!state.runs?.some((run) => ACTIVE.has(run.status))) return;
-  state.timer = setTimeout(async () => {
-    if (document.hidden) {
-      watchActive();
+  if (document.hidden) return;
+  state.timer = setTimeout(checkRuns, Math.max(delay, state.retryAt - Date.now()));
+}
+
+async function checkRuns() {
+  if (document.hidden) return;
+  if (state.busy || state.checkingRuns) {
+    watchRuns();
+    return;
+  }
+  const previous = state.runs;
+  state.checkingRuns = true;
+  try {
+    const runs = visibleRuns(await getRuns());
+    // Prefer a newer full sync if the user refreshed while this read was pending.
+    if (state.busy || previous !== state.runs) return;
+    state.runs = runs;
+    const completed = previous?.some((run) => ACTIVE.has(run.status)
+      && runs.some((current) => current.id === run.id && !ACTIVE.has(current.status)));
+    if (completed) {
+      void refresh();
       return;
     }
-    try {
-      state.runs = visibleRuns(await github("/actions/workflows/evaluate.yml/runs?actor=Q-1844&per_page=30"));
-      if (!state.runs.some((run) => ACTIVE.has(run.status))) {
-        void refresh();
-        return;
-      }
-      renderRuns();
-      void renderProgress();
-      watchActive();
-    } catch {
-      $("sync-status").textContent = "运行状态暂未更新，可在 GitHub 查看";
-    }
-  }, 135_000);
+    renderRuns();
+    if (Date.now() >= state.retryAt) void renderProgress();
+  } catch (error) {
+    $("sync-status").textContent = error.limited
+      ? "GitHub 读取已限流，可直接使用原生入口" : "运行状态暂未更新，可在 GitHub 查看";
+  } finally {
+    state.checkingRuns = false;
+    if (!state.busy) watchRuns();
+  }
 }
 
 async function refresh() {
@@ -341,7 +372,7 @@ async function refresh() {
   $("sync-status").textContent = "正在同步 GitHub";
   try {
     const [tasks, runs, releases, index] = await Promise.allSettled([
-      openTasks(), github("/actions/workflows/evaluate.yml/runs?actor=Q-1844&per_page=30"),
+      openTasks(), getRuns(),
       github("/releases?per_page=30"), json(INDEX, "application/vnd.github.raw+json")
     ]);
     if (tasks.status === "fulfilled") state.tasks = tasks.value;
@@ -362,10 +393,8 @@ async function refresh() {
     $("sync-status").textContent = limited ? "GitHub 读取已限流，可直接使用原生入口"
       : failures.length ? "部分记录暂未更新，可在 GitHub 查看"
       : needsMetrics ? sync + " · 结果指标待同步" : sync;
-    if (!limited) {
-      void renderProgress();
-      watchActive();
-    }
+    if (!limited && Date.now() >= state.retryAt) void renderProgress();
+    watchRuns();
   } finally {
     state.busy = false;
     $("refresh").disabled = false;
@@ -407,6 +436,9 @@ for (const item of document.querySelectorAll("[data-filter]")) {
   });
 }
 window.addEventListener("hashchange", markNavigation);
+document.addEventListener("visibilitychange", () => {
+  watchRuns(Math.max(0, RUN_RETURN_INTERVAL - (Date.now() - state.lastRunCheck)));
+});
 document.addEventListener("zeeke-task-created", refresh);
 $("refresh").addEventListener("click", refresh);
 markNavigation();
