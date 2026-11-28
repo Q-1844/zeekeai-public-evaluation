@@ -1,6 +1,81 @@
 {
   "schema": 1,
   "results": {
+    "evaluation-46100483853-1": {
+      "source": "zeekeai",
+      "tasks": [
+        {
+          "issue": 7,
+          "title": "股票预测测试",
+          "cases": [
+            {
+              "model": "gemini-4-argon",
+              "state": "done",
+              "points": 36,
+              "seconds": 162.65,
+              "iteration": 1,
+              "iterations": 2
+            },
+            {
+              "model": "gemini-4-argon",
+              "state": "done",
+              "points": 4,
+              "seconds": 96.53,
+              "iteration": 2,
+              "iterations": 2
+            },
+            {
+              "model": "glm-5.3",
+              "state": "done",
+              "points": 5,
+              "seconds": 56.05,
+              "iteration": 1,
+              "iterations": 2
+            },
+            {
+              "model": "glm-5.3",
+              "state": "done",
+              "points": 4,
+              "seconds": 42.43,
+              "iteration": 2,
+              "iterations": 2
+            },
+            {
+              "model": "kimi-k3.1-pro",
+              "state": "done",
+              "points": 55,
+              "seconds": 267.29,
+              "iteration": 1,
+              "iterations": 2
+            },
+            {
+              "model": "kimi-k3.1-pro",
+              "state": "done",
+              "points": 29,
+              "seconds": 207.07,
+              "iteration": 2,
+              "iterations": 2
+            },
+            {
+              "model": "qwen3.8-max",
+              "state": "done",
+              "points": 16,
+              "seconds": 387.31,
+              "iteration": 1,
+              "iterations": 1
+            },
+            {
+              "model": "deepseek-v4.1-flash",
+              "state": "done",
+              "points": 3,
+              "seconds": 61.25,
+              "iteration": 1,
+              "iterations": 1
+            }
+          ]
+        }
+      ]
+    },
     "evaluation-46032393630-1": {
       "source": "synthetic-fixture",
       "tasks": [
