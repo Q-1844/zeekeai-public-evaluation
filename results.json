@@ -1,6 +1,78 @@
 {
   "schema": 1,
   "results": {
+    "evaluation-46115453042-1": {
+      "source": "zeekeai",
+      "tasks": [
+        {
+          "issue": 9,
+          "title": "跨模型审查能力",
+          "cases": [
+            {
+              "model": "kimi-k3.1-pro",
+              "state": "done",
+              "points": 39,
+              "seconds": 558.0,
+              "subtask": 1,
+              "repetition": 1,
+              "round": 1
+            },
+            {
+              "model": "kimi-k3.1-pro",
+              "state": "done",
+              "points": 66,
+              "seconds": 222.69,
+              "subtask": 1,
+              "repetition": 1,
+              "round": 2
+            },
+            {
+              "model": "deepseek-v4.1-flash",
+              "state": "done",
+              "points": 6,
+              "seconds": 135.58,
+              "subtask": 1,
+              "repetition": 1,
+              "round": 3
+            },
+            {
+              "model": "kimi-k3.1-pro",
+              "state": "done",
+              "points": 46,
+              "seconds": 196.65,
+              "subtask": 1,
+              "repetition": 2,
+              "round": 1
+            },
+            {
+              "model": "kimi-k3.1-pro",
+              "state": "done",
+              "points": 65,
+              "seconds": 194.52,
+              "subtask": 1,
+              "repetition": 2,
+              "round": 2
+            },
+            {
+              "model": "deepseek-v4.1-flash",
+              "state": "done",
+              "points": 4,
+              "seconds": 68.72,
+              "subtask": 1,
+              "repetition": 2,
+              "round": 3
+            }
+          ],
+          "subtasks": [
+            {
+              "name": "小任务 1",
+              "repeats": 2,
+              "rounds": 3
+            }
+          ]
+        }
+      ]
+    },
     "evaluation-46105029543-1": {
       "source": "zeekeai",
       "tasks": [
