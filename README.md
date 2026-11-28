@@ -17,6 +17,8 @@
 | 手动运行、查看记录 | [ZEEKEAI 公开评测 Actions](https://github.com/Q-1844/zeekeai-public-evaluation/actions/workflows/evaluate.yml) |
 | 下载公开结果 | [Releases](https://github.com/Q-1844/zeekeai-public-evaluation/releases) |
 
+[评测工作台](https://q-1844.github.io/zeekeai-public-evaluation/)优先读取 GitHub 的实时记录。读取异常或限流时，工作台显示最近一次公开快照和采集时间，运行状态以 Actions 为准。
+
 ## 首次配置
 
 在 [Actions Secrets](https://github.com/Q-1844/zeekeai-public-evaluation/settings/secrets/actions) 创建 `ZEEKEAI_USERNAME` 和 `ZEEKEAI_PASSWORD`。GitHub Secrets 与仓库绑定。登录凭证只在真实执行的步骤注入，任务、日志和结果中均不记录登录资料。模拟验收无需这些 Secrets。

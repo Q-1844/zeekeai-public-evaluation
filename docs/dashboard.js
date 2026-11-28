@@ -2,6 +2,7 @@ const REPOSITORY = "Q-1844/zeekeai-public-evaluation";
 const GITHUB = `https://github.com/${REPOSITORY}`;
 const API = `https://api.github.com/repos/${REPOSITORY}`;
 const INDEX = API + "/contents/results.json?ref=dashboard-data";
+const SNAPSHOT = "./workbench-status.json";
 const OWNER = 224496659;
 const ACTIONS_BOT = 41898282;
 const MODELS = new Map([
@@ -30,7 +31,7 @@ const times = new Intl.DateTimeFormat("zh-CN", {
 const $ = (id) => document.getElementById(id);
 const state = {
   tasks: null, runs: null, releases: null, index: {}, filter: "all", busy: false,
-  timer: null, checkingRuns: false, lastRunCheck: 0, retryAt: 0
+  timer: null, checkingRuns: false, lastRunCheck: 0, retryAt: 0, snapshotAt: null, fallback: new Set()
 };
 const selected = new Set();
 
@@ -58,28 +59,33 @@ function seconds(value) {
 function message(text) { return node("p", text, "data-message"); }
 function badge(text, type = "") { return node("span", text, "badge " + type); }
 
-async function json(url, accept = "application/json", cache = "default") {
-  const response = await fetch(url, {
-    credentials: "omit", cache, headers: { Accept: accept }, signal: AbortSignal.timeout(9000)
-  });
-  if (!response.ok) {
-    const error = new Error("HTTP " + response.status);
-    error.status = response.status;
-    error.limited = response.status === 429 || response.headers.get("x-ratelimit-remaining") === "0";
-    if (response.status === 403 && !error.limited) {
-      const detail = await response.json().catch(() => null);
-      error.limited = typeof detail?.message === "string" && /rate limit/i.test(detail.message);
+async function json(url, accept = "application/json", cache = "default", timeout = 9000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  try {
+    const response = await fetch(url, {
+      credentials: "omit", cache, headers: { Accept: accept }, signal: controller.signal
+    });
+    if (!response.ok) {
+      const error = new Error("HTTP " + response.status);
+      error.limited = response.status === 429 || response.headers.get("x-ratelimit-remaining") === "0";
+      if (response.status === 403 && !error.limited) {
+        const detail = await response.json().catch(() => null);
+        error.limited = typeof detail?.message === "string" && /rate limit/i.test(detail.message);
+      }
+      if (error.limited) {
+        const reset = Number(response.headers.get("x-ratelimit-reset")) * 1000;
+        const delay = Number(response.headers.get("retry-after")) * 1000;
+        const now = Date.now();
+        const retry = delay > 0 ? now + delay : reset > now ? reset + 2000 : now + 15 * 60_000;
+        state.retryAt = Math.max(state.retryAt, retry);
+      }
+      throw error;
     }
-    if (error.limited) {
-      const reset = Number(response.headers.get("x-ratelimit-reset")) * 1000;
-      const delay = Number(response.headers.get("retry-after")) * 1000;
-      const now = Date.now();
-      const retry = delay > 0 ? now + delay : reset > now ? reset + 2000 : now + 15 * 60_000;
-      state.retryAt = Math.max(state.retryAt, retry);
-    }
-    throw error;
+    return await response.json();
+  } finally {
+    clearTimeout(timer);
   }
-  return response.json();
 }
 
 async function github(path) {
@@ -164,7 +170,7 @@ function runStatus(run) {
 }
 
 function visibleRuns(payload) {
-  return (payload.workflow_runs || []).filter((run) => Number.isSafeInteger(run.id) &&
+  return payload.workflow_runs.filter((run) => Number.isSafeInteger(run.id) &&
     run.actor?.id === OWNER && run.conclusion !== "skipped");
 }
 
@@ -176,7 +182,7 @@ function renderRuns() {
     return;
   }
   const active = state.runs.filter((run) => ACTIVE.has(run.status));
-  $("count-running").textContent = String(active.length);
+  $("count-running").textContent = state.fallback.has("runs") ? "—" : String(active.length);
   if (!state.runs.length) {
     container.replaceChildren(message("目前没有评测运行记录。"));
     return;
@@ -188,14 +194,15 @@ function renderRuns() {
     const title = ({ workflow_dispatch: "手动运行", issues: "提交即运行", schedule: "定时检查" })[run.event] || "评测运行";
     text.append(link(title, `${GITHUB}/actions/runs/${run.id}`, "run-title"),
       node("span", `#${run.id} · ${date(run.run_started_at || run.created_at)}`, "item-meta"));
-    row.append(text, badge(...runStatus(run)));
+    row.append(text, state.fallback.has("runs") && ACTIVE.has(run.status)
+      ? badge("需刷新状态") : badge(...runStatus(run)));
     return row;
   }));
 }
 
 async function renderProgress() {
   const container = $("active-run");
-  const run = state.runs?.find((item) => ACTIVE.has(item.status));
+  const run = !state.fallback.has("runs") && state.runs?.find((item) => ACTIVE.has(item.status));
   container.hidden = !run;
   if (!run) {
     container.replaceChildren();
@@ -325,7 +332,9 @@ async function openTasks() {
     github("/issues?state=open&labels=zeeke-eval-review&per_page=20")
   ]);
   if (personal.status === "rejected") throw personal.reason;
-  const both = [...personal.value, ...(reviews.status === "fulfilled" ? reviews.value : [])];
+  if (!Array.isArray(personal.value)) throw new Error("Invalid public issue list");
+  const reviewList = reviews.status === "fulfilled" && Array.isArray(reviews.value) ? reviews.value : [];
+  const both = [...personal.value, ...reviewList];
   return [...new Map(both.filter(isEvaluation).map((issue) => [issue.number, issue])).values()];
 }
 
@@ -348,6 +357,7 @@ async function checkRuns() {
     // Prefer a newer full sync if the user refreshed while this read was pending.
     if (state.busy || previous !== state.runs) return;
     state.runs = runs;
+    state.fallback.delete("runs");
     const completed = previous?.some((run) => ACTIVE.has(run.status)
       && runs.some((current) => current.id === run.id && !ACTIVE.has(current.status)));
     if (completed) {
@@ -365,6 +375,35 @@ async function checkRuns() {
   }
 }
 
+function renderRecords() {
+  renderTasks();
+  renderRuns();
+  renderHistory();
+}
+
+function snapshotNote() {
+  return `部分记录来自 ${date(state.snapshotAt)} 的公开快照（北京时间）`;
+}
+
+async function loadSnapshot() {
+  const snapshot = await json(SNAPSHOT, "application/json", "no-cache", 3500);
+  if (snapshot?.schema !== 1 || !Number.isFinite(Date.parse(snapshot.captured_at))) return;
+  for (const key of ["tasks", "runs", "releases"]) {
+    if ((!state[key] || state.fallback.has(key)) && Array.isArray(snapshot[key])) {
+      state[key] = snapshot[key];
+      state.fallback.add(key);
+    }
+  }
+  if (snapshot.index && typeof snapshot.index === "object" && !Array.isArray(snapshot.index)) {
+    state.index = { ...snapshot.index, ...state.index };
+  }
+  if (state.fallback.size) {
+    state.snapshotAt = snapshot.captured_at;
+    $("sync-status").textContent = snapshotNote() + "，正在检查最新状态";
+    renderRecords();
+  }
+}
+
 async function refresh() {
   if (state.busy) return;
   state.busy = true;
@@ -372,26 +411,34 @@ async function refresh() {
   $("refresh").disabled = true;
   $("sync-status").textContent = "正在同步 GitHub";
   try {
+    const fallback = loadSnapshot().catch(() => {});
+    if (Date.now() < state.retryAt) {
+      await fallback;
+      $("sync-status").textContent = "GitHub 读取已限流" + (state.fallback.size ? "，" + snapshotNote() : "，可在 GitHub 查看");
+      watchRuns();
+      return;
+    }
     const [tasks, runs, releases, index] = await Promise.allSettled([
-      openTasks(), getRuns(),
-      github("/releases?per_page=30"), json(INDEX, "application/vnd.github.raw+json")
+      openTasks(), getRuns().then(visibleRuns),
+      github("/releases?per_page=30").then((items) => items.filter((item) => RELEASE_TAG.test(item.tag_name) && !item.draft)),
+      json(INDEX, "application/vnd.github.raw+json"), fallback
     ]);
-    if (tasks.status === "fulfilled") state.tasks = tasks.value;
-    if (runs.status === "fulfilled") state.runs = visibleRuns(runs.value);
-    if (releases.status === "fulfilled") {
-      state.releases = releases.value.filter((item) => RELEASE_TAG.test(item.tag_name) && !item.draft);
+    for (const [key, result] of Object.entries({ tasks, runs, releases })) {
+      if (result.status === "fulfilled") {
+        state[key] = result.value;
+        state.fallback.delete(key);
+      }
     }
     if (index.status === "fulfilled" && index.value?.schema === 1 && index.value.results) {
       state.index = index.value.results;
     }
-    renderTasks();
-    renderRuns();
-    renderHistory();
+    renderRecords();
     const failures = [tasks, runs, releases].filter((item) => item.status === "rejected");
     const limited = failures.some((item) => item.reason?.limited);
     const sync = `最近同步 ${times.format(Date.now())} · 北京时间`;
     const needsMetrics = state.releases?.some((item) => !state.index[item.tag_name]);
-    $("sync-status").textContent = limited ? "GitHub 读取已限流，可直接使用原生入口"
+    $("sync-status").textContent = state.fallback.size ? snapshotNote() + (limited ? " · GitHub 读取已限流" : " · 实时读取暂不可用")
+      : limited ? "GitHub 读取已限流，可直接使用原生入口"
       : failures.length ? "部分记录暂未更新，可在 GitHub 查看"
       : needsMetrics ? sync + " · 结果指标待同步" : sync;
     if (!limited && Date.now() >= state.retryAt) void renderProgress();
