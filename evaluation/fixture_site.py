@@ -22,7 +22,8 @@ CHAT_PAGE = """<!doctype html><html lang="zh"><meta charset="utf-8"><title>Fixtu
 <div id="msgs"></div>
 <div id="chip"></div><input type="file" multiple hidden>
 <textarea placeholder="输入消息"></textarea>
-<button title="每 1M token 消耗：输入 1">deepseek-v4.1-flash</button>
+<button id="model" title="每 1M token 消耗：输入 1">deepseek-v4.1-flash</button>
+<div data-chat-input-sheet hidden><input placeholder="搜索模型..."><button id="model-option"></button></div>
 <button id="web" title="点击关闭联网">联网</button>
 <button id="send" hidden><svg class="lucide-send"></svg>发送</button>
 <button id="busy" title="停止生成" hidden>停止</button>
@@ -30,14 +31,33 @@ CHAT_PAGE = """<!doctype html><html lang="zh"><meta charset="utf-8"><title>Fixtu
 const $ = (id) => document.querySelector(id);
 let uploaded = "";
 let chatNumber = 0;
+let history = [];
+window.fixtureEvents = [];
 const composer = $("textarea");
+const model = $("#model");
+const panel = $("[data-chat-input-sheet]");
+const search = panel.querySelector("input");
+const option = $("#model-option");
+model.onclick = () => { panel.hidden = !panel.hidden; };
+search.oninput = () => { option.textContent = search.value; };
+option.onclick = () => {
+    model.textContent = option.textContent;
+    panel.hidden = true;
+    $("#web").title = "点击关闭联网";
+    if (document.body.dataset.breakSwitch === "reset") {
+        $("#msgs").replaceChildren();
+        history = [];
+    }
+};
 $("#new").onclick = () => {
     $("#msgs").replaceChildren();
     composer.value = "";
     $("#chip").textContent = "";
     $("input[type=file]").value = "";
     uploaded = "";
+    history = [];
     chatNumber += 1;
+    window.fixtureEvents.push({type: "new", chat: chatNumber});
 };
 $("#web").onclick = () => { $("#web").title = "点击开启联网"; };
 $("input[type=file]").onchange = async event => {
@@ -50,8 +70,14 @@ composer.onkeydown = event => {
     if (event.key !== "Enter" || event.shiftKey) return;
     event.preventDefault();
     const prompt = composer.value;
+    const eventInfo = {type: "send", chat: chatNumber, round: history.length + 1, model: model.textContent,
+        offline: $("#web").title === "点击开启联网", busy: !$("#busy").hidden};
+    window.fixtureEvents.push(eventInfo);
+    if (eventInfo.busy) return;
+    const previous = history.at(-1);
+    history.push(prompt);
     const user = document.createElement("div");
-    user.dataset.msgIndex = "0";
+    user.dataset.msgIndex = String((history.length - 1) * 2);
     user.className = "justify-end";
     const bubble = document.createElement("div");
     bubble.className = "whitespace-pre-wrap";
@@ -59,7 +85,7 @@ composer.onkeydown = event => {
     bubble.textContent = prompt;
     user.append(bubble);
     const assistant = document.createElement("div");
-    assistant.dataset.msgIndex = "1";
+    assistant.dataset.msgIndex = String(history.length * 2 - 1);
     const body = document.createElement("div");
     body.className = "space-y-4";
     assistant.append(body);
@@ -67,8 +93,13 @@ composer.onkeydown = event => {
     composer.value = "";
     $("#send").hidden = true;
     $("#busy").hidden = false;
-    const reply = uploaded + "\\n合成对话 " + chatNumber + "\\n" + "## 合成小节\\n此正文由验收页面产生，用来确认附件和结果的完整性。\\n".repeat(18)
+    const reply = uploaded + "\\n合成对话 " + chatNumber + " · " + eventInfo.round + " · " + eventInfo.model
+                + (previous ? "\\n上轮用户消息：" + previous : "") + "\\n"
+                + "## 合成小节\\n此正文由验收页面产生，用来确认附件和结果的完整性。\\n".repeat(18)
                 + "\\n" + prompt.split("\\n").pop();
+    $("#chip").textContent = "";
+    $("input[type=file]").value = "";
+    uploaded = "";
     setTimeout(() => { body.textContent = reply.slice(0, 20); }, 200);
     setTimeout(() => {
         body.textContent = reply;

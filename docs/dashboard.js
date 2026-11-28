@@ -1,3 +1,5 @@
+import { createResultViewer } from "./result-detail.js?v=1";
+
 const REPOSITORY = "Q-1844/zeekeai-public-evaluation";
 const GITHUB = `https://github.com/${REPOSITORY}`;
 const API = `https://api.github.com/repos/${REPOSITORY}`;
@@ -11,6 +13,7 @@ const MODELS = new Map([
 ]);
 const RUNS_PATH = "/actions/workflows/evaluate.yml/runs?actor=Q-1844&per_page=30";
 const RUN_POLL_INTERVAL = 135_000;
+const ACTIVE_POLL_INTERVAL = 200_000;
 const RUN_RETURN_INTERVAL = 30_000;
 const ACTIVE = new Set(["queued", "in_progress", "requested", "waiting", "pending"]);
 const RELEASE_TAG = /^evaluation-(\d+)-(\d+)$/;
@@ -34,6 +37,7 @@ const state = {
   timer: null, checkingRuns: false, lastRunCheck: 0, retryAt: 0, snapshotAt: null, fallback: new Set()
 };
 const selected = new Set();
+const resultViewer = createResultViewer();
 
 function node(name, text, classes) {
   const result = document.createElement(name);
@@ -102,8 +106,23 @@ function isEvaluation(issue) {
     && issue.title?.startsWith("[公开评测] ") && [OWNER, ACTIONS_BOT].includes(issue.user?.id));
 }
 
+function conversationDimensions(issue) {
+  if (issue.structure) return issue.structure;
+  const config = /^### 对话配置\r?\n\r?\n```json\r?\n([\s\S]*?)\r?\n```\s*$/m.exec(issue.body || "");
+  if (!config) return null;
+  try {
+    const { version, subtasks } = JSON.parse(config[1]);
+    if (version !== 2 || !Array.isArray(subtasks) || subtasks.length < 1 || subtasks.length > 10
+        || !subtasks.every((task) => Number.isInteger(task.repeats) && task.repeats >= 1 && task.repeats <= 10
+        && Array.isArray(task.rounds) && task.rounds.length >= 1 && task.rounds.length <= 10)) return null;
+    const conversations = subtasks.reduce((sum, task) => sum + task.repeats, 0);
+    const messages = subtasks.reduce((sum, task) => sum + task.repeats * task.rounds.length, 0);
+    return messages <= 40 ? { subtasks: subtasks.length, conversations, messages } : null;
+  } catch { return null; }
+}
+
 function taskFields(issue) {
-  const body = typeof issue.body === "string" ? issue.body.split("### 原始提示词", 1)[0] : "";
+  const body = typeof issue.body === "string" ? issue.body.split(/^### (?:原始提示词|对话配置)/m, 1)[0] : "";
   const fields = {};
   for (const match of body.matchAll(/^### (执行方式|模型|最早执行时间)\r?\n\r?\n([^\r\n]+)/gm)) {
     fields[match[1]] = match[2].trim();
@@ -118,17 +137,21 @@ function taskFields(issue) {
     const count = counts.get(id);
     return count > 1 ? `${brand} ×${count}` : brand;
   });
+  const dimensions = conversationDimensions(issue);
+  const description = dimensions
+    ? [`${dimensions.subtasks} 个小任务`, `${dimensions.conversations} 个独立对话`, `${dimensions.messages} 条消息`]
+    : models;
   const time = fields["最早执行时间"];
   const review = issue.labels?.some((label) => label.name === "zeeke-eval-review");
-  if (review) return { label: "需核对 / 已领取", kind: "review", description: models.join(" · "), review: true };
+  if (review) return { label: "需核对 / 已领取", kind: "review", description: description.join(" · "), review: true };
   if (fields["执行方式"] === "定时队列") {
     const due = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(time) ? time + " 北京时间" : "下次检查";
-    return { label: "定时队列", kind: "queued", description: [...models, due].join(" · ") };
+    return { label: "定时队列", kind: "queued", description: [...description, due].join(" · ") };
   }
   if (fields["执行方式"] === "提交后立即执行") {
-    return { label: "等待执行", kind: "running", description: models.join(" · ") };
+    return { label: "等待执行", kind: "running", description: description.join(" · ") };
   }
-  return { label: "草稿 / 手动", description: models.join(" · ") };
+  return { label: "草稿 / 手动", description: description.join(" · ") };
 }
 
 function renderTasks() {
@@ -200,6 +223,30 @@ function renderRuns() {
   }));
 }
 
+async function roundProgress(run) {
+  const issue = state.tasks?.find((item) => item.labels?.some((label) => label.name === "zeeke-eval-review")
+    && conversationDimensions(item));
+  if (!issue) return null;
+  const comments = await github(`/issues/${issue.number}/comments?per_page=100`);
+  for (const comment of comments) {
+    if (comment.user?.id !== ACTIONS_BOT) continue;
+    const [claim, encoded] = (comment.body || "").split("\n", 2);
+    if (claim !== `<!-- zeeke-evaluation-claim:${run.id} -->`
+        || !encoded?.startsWith("<!-- zeeke-evaluation-progress:") || !encoded.endsWith(" -->")) continue;
+    try {
+      const data = JSON.parse(encoded.slice("<!-- zeeke-evaluation-progress:".length, -4));
+      const counts = [data.completed, data.total, data.subtask, data.repetition, data.repetitions, data.round, data.rounds];
+      if (counts.every((value) => Number.isSafeInteger(value) && value >= 0 && value <= 40)
+          && data.total > 0 && data.completed <= data.total && MODELS.has(data.model)
+          && Array.isArray(data.subtasks) && data.subtasks.length <= 10
+          && data.subtasks.every((subtask) => Number.isSafeInteger(subtask.total) && subtask.total > 0 && subtask.total <= 40)) {
+        return { issue: issue.number, ...data };
+      }
+    } catch { return null; }
+  }
+  return null;
+}
+
 async function renderProgress() {
   const container = $("active-run");
   const run = !state.fallback.has("runs") && state.runs?.find((item) => ACTIVE.has(item.status));
@@ -217,6 +264,25 @@ async function renderProgress() {
   container.replaceChildren(title);
   if (run.status !== "in_progress") return;
   try {
+    const round = await roundProgress(run).catch(() => null);
+    if (!current.isConnected) return;
+    if (round) {
+      const complete = round.completed === round.total;
+      current.textContent = complete ? `#${round.issue} · 正在发布结果`
+        : `#${round.issue} · 小任务 ${round.subtask} · ${MODELS.get(round.model)}`;
+      meta.textContent = `${round.completed}/${round.total} 轮已确认`;
+      if (!complete) container.append(node("p", `实验 ${round.repetition}/${round.repetitions} · 第 ${round.round}/${round.rounds} 轮 · ${round.model}`, "item-meta"));
+      const list = node("div", undefined, "round-progress");
+      let previous = 0;
+      for (const [index, task] of round.subtasks.entries()) {
+        const done = Math.min(task.total, Math.max(0, round.completed - previous));
+        list.append(badge(`小任务 ${index + 1} · ${done}/${task.total} 轮`, done === task.total ? "success" : ""));
+        previous += task.total;
+      }
+      container.append(list);
+      return;
+    }
+    if (Date.now() < state.retryAt) return;
     const job = (await github(`/actions/runs/${id}/jobs?per_page=5`)).jobs?.[0];
     if (!current.isConnected || !job?.steps) return;
     const phases = job.steps.filter((step) => PHASES.has(step.name) && step.conclusion !== "skipped");
@@ -273,6 +339,7 @@ function resultRow(release) {
   const run = RELEASE_TAG.exec(tag)[1];
   const record = state.index[tag];
   const summary = summarize(record);
+  const conversationTasks = record?.tasks?.filter((task) => Array.isArray(task.subtasks)) || [];
   const fixture = record?.source === "synthetic-fixture" || release.name?.startsWith("模拟");
   const title = typeof summary.first?.title === "string"
     ? summary.first.title.replace(new RegExp(" " + run + "$"), "") : fixture ? "模拟浏览器验收" : "公开模型评测";
@@ -283,6 +350,11 @@ function resultRow(release) {
   meta.append(badge(fixture ? "模拟" : "站点实测", fixture ? "" : "success"),
     node("span", date(release.published_at), "item-meta"));
   if (summary.total > 1) meta.append(node("span", `共 ${summary.total} 项`, "item-meta"));
+  if (conversationTasks.length) {
+    const subtasks = conversationTasks.flatMap((task) => task.subtasks);
+    const cases = conversationTasks.flatMap((task) => task.cases);
+    meta.append(node("span", `${subtasks.length} 个小任务 · ${subtasks.reduce((sum, task) => sum + task.repeats, 0)} 个对话 · ${cases.filter((item) => item.state === "done").length}/${cases.length} 轮`, "item-meta"));
+  }
   name.append(meta);
   const model = node("div", summary.models.join(" · ") || "—", "result-model");
   const duration = node("div", seconds(summary.duration), "number");
@@ -295,6 +367,12 @@ function resultRow(release) {
     const individualZip = ext === "zip" && release.assets?.find((item) => releaseFormat(item, tag, ext, "-individual-md"));
     const asset = individualZip || release.assets?.find((item) => releaseFormat(item, tag, ext));
     if (asset) {
+      if (ext === "json" && conversationTasks.length) {
+        const details = node("button", "查看对话", "result-detail-link");
+        details.type = "button";
+        details.addEventListener("click", () => void resultViewer.open(tag, asset));
+        buttons.append(details);
+      }
       const download = link(label, asset.browser_download_url);
       download.setAttribute("aria-label", `下载 ${title} 的 ${label}`);
       buttons.append(download);
@@ -338,7 +416,7 @@ async function openTasks() {
   return [...new Map(both.filter(isEvaluation).map((issue) => [issue.number, issue])).values()];
 }
 
-function watchRuns(delay = RUN_POLL_INTERVAL) {
+function watchRuns(delay = state.runs?.some((run) => ACTIVE.has(run.status)) ? ACTIVE_POLL_INTERVAL : RUN_POLL_INTERVAL) {
   clearTimeout(state.timer);
   if (document.hidden) return;
   state.timer = setTimeout(checkRuns, Math.max(delay, state.retryAt - Date.now()));
@@ -360,7 +438,9 @@ async function checkRuns() {
     state.fallback.delete("runs");
     const completed = previous?.some((run) => ACTIVE.has(run.status)
       && runs.some((current) => current.id === run.id && !ACTIVE.has(current.status)));
-    if (completed) {
+    const started = runs.some((run) => ACTIVE.has(run.status)
+      && !previous?.some((earlier) => earlier.id === run.id && earlier.status === run.status));
+    if (completed || started) {
       void refresh();
       return;
     }

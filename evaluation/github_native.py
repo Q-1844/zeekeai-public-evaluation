@@ -12,6 +12,7 @@ from urllib.parse import quote, urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from scripts.common import Stop, error_code, write_json
+from .conversations import AUTH_PATTERN, MAX_BODY, ordered_rounds, validate_config, validate_paths
 from .store import BEIJING, MAX_FILE, MAX_REPEATS, MAX_TOTAL, MODELS, Invalid, Store
 
 ROOT = Path("artifacts/github-native")
@@ -22,9 +23,10 @@ REPOSITORY_ID = 1474567889
 TITLE = "[公开评测] "
 CONSENT = "我确认提示词、参考文件和模型回复均可公开"
 EXECUTION_WINDOW = 320 * 60
-OUTPUT_CAP = 8 * 1024 * 1024
+OUTPUT_CAP = 32 * 1024 * 1024
 RUNNING = "zeeke-eval-review"
 CLAIM = "<!-- zeeke-evaluation-claim:"
+PROGRESS = "<!-- zeeke-evaluation-progress:"
 BOT = "github-actions[bot]"
 FIXTURE = "evaluation-inputs/acceptance-fixture.txt"
 MODES = {"仅保存，手动执行": "manual", "提交后立即执行": "immediate", "定时队列": "scheduled"}
@@ -41,6 +43,13 @@ FORM = re.compile(
     rf"### 最早执行时间{NL}{NL}(?P<time>[^\r\n]*){NL}{NL}"
     rf"### 参考文件{NL}{NL}(?P<files>.*?){NL}{NL}"
     rf"### 原始提示词{NL}{NL}(?P<prompt>.*)\Z",
+    re.DOTALL | re.IGNORECASE
+)
+CONVERSATION_FORM = re.compile(
+    rf"\A### 执行方式{NL}{NL}(?P<mode>[^\r\n]+){NL}{NL}"
+    rf"### 公开确认{NL}{NL}- \[x\] {CONSENT}{NL}{NL}"
+    rf"### 最早执行时间{NL}{NL}(?P<time>[^\r\n]*){NL}{NL}"
+    rf"### 对话配置{NL}{NL}```json{NL}(?P<config>.*?){NL}```\s*\Z",
     re.DOTALL | re.IGNORECASE
 )
 
@@ -97,7 +106,7 @@ class GitHub:
         return self.call(f"/issues/{number}")
 
     def comment(self, number, message):
-        self.call(f"/issues/{number}/comments", data={"body": message})
+        return self.call(f"/issues/{number}/comments", data={"body": message})
 
     def claimed(self, number):
         return any(
@@ -120,7 +129,23 @@ class GitHub:
                 "name": RUNNING, "color": "D4A72C", "description": "正在评测或等待核对发送结果"
             })
         self.call(f"/issues/{number}/labels", data={"labels": [RUNNING]})
-        self.comment(number, f"{CLAIM}{self.run} -->\n评测已领取。[查看运行进度]({self.run_url})")
+        return self.comment(number, f"{CLAIM}{self.run} -->\n评测已领取。[查看运行进度]({self.run_url})")["id"]
+
+    def conversation_progress(self, comment_id, plan, ordinal, turn):
+        if not isinstance(comment_id, int) or comment_id <= 0:
+            return
+        data = {"completed": ordinal, "total": sum(item["total"] for item in plan), "subtasks": plan,
+                **{key: turn[key] for key in ("subtask", "repetition", "repetitions", "round", "rounds", "model")}}
+        status = ("正在准备发布结果。" if ordinal == data["total"] else
+                  f"正在处理小任务 {data['subtask']}，第 {data['repetition']}/{data['repetitions']} 次实验、"
+                  f"第 {data['round']}/{data['rounds']} 轮（{data['model']}）。")
+        body = (f"{CLAIM}{self.run} -->\n{PROGRESS}{json.dumps(data, separators=(',', ':'))} -->\n"
+                f"评测进度：{ordinal}/{data['total']} 轮已确认。{status}\n"
+                f"[查看运行进度]({self.run_url})")
+        try:
+            self.call(f"/issues/comments/{comment_id}", method="PATCH", data={"body": body})
+        except (Stop, OSError, ValueError):
+            print("Public round progress temporarily unavailable.")
 
     def complete(self, number):
         self.call(f"/issues/{number}", method="PATCH", data={"state": "closed", "state_reason": "completed"})
@@ -153,18 +178,47 @@ def optional(value):
     return "" if value in ("_No response_", "None") else value
 
 
+def parse_due(value, mode):
+    when = optional(value)
+    if not when:
+        return None
+    if mode != "scheduled" or not re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", when):
+        raise Stop("ISSUE_BEIJING_TIME_INVALID")
+    try:
+        return datetime.strptime(when, "%Y-%m-%d %H:%M").replace(tzinfo=BEIJING).astimezone(timezone.utc).isoformat()
+    except ValueError:
+        raise Stop("ISSUE_BEIJING_TIME_INVALID") from None
+
+
 def parse_issue(issue, owner):
     title, body = issue.get("title", ""), issue.get("body") or ""
     if ("pull_request" in issue or issue.get("state") != "open"
             or issue.get("user", {}).get("login") != owner or not title.startswith(TITLE)
             or (owner == OWNER and issue.get("user", {}).get("id") != OWNER_ID)):
         raise Stop("ISSUE_NOT_OPEN_OR_NOT_OWNED")
-    match = FORM.fullmatch(body)
+    conversation = CONVERSATION_FORM.fullmatch(body)
+    match = conversation or FORM.fullmatch(body)
     if not match:
         raise Stop("ISSUE_FORM_STRUCTURE_INVALID")
     mode = MODES.get(match["mode"].strip())
     if not mode:
         raise Stop("ISSUE_EXECUTION_MODE_INVALID")
+    name = title.removeprefix(TITLE).strip()
+    if not name or len(name) > 120:
+        raise Stop("ISSUE_TITLE_OR_PROMPT_INVALID")
+    common = {"number": issue["number"], "actor": owner, "title": name, "mode": mode,
+              "due": parse_due(match["time"], mode),
+              "fingerprint": hashlib.sha256((title + "\x00" + body).encode()).hexdigest()}
+    if conversation:
+        if len(body) > MAX_BODY or AUTH_PATTERN.search(title + "\n" + body):
+            raise Stop("ISSUE_CONVERSATION_CONTENT_INVALID")
+        try:
+            subtasks = validate_config(json.loads(match["config"]))
+        except (ValueError, RecursionError):
+            raise Stop("ISSUE_CONVERSATION_JSON_INVALID") from None
+        if AUTH_PATTERN.search(json.dumps(subtasks, ensure_ascii=False)):
+            raise Stop("ISSUE_CONVERSATION_CONTENT_INVALID")
+        return {**common, "subtasks": subtasks}
     options = [part.strip() for part in match["models"].split(",")]
     if (any(option not in MODEL_OPTIONS for option in options)
             or len(set(options)) != len(options)):
@@ -184,33 +238,11 @@ def parse_issue(issue, owner):
         if model not in models or model in repetitions or not 1 <= count <= MAX_REPEATS:
             raise Stop("ISSUE_REPEAT_COUNT_INVALID")
         repetitions[model] = count
-    when = optional(match["time"])
-    due = None
-    if when:
-        if mode != "scheduled" or not re.fullmatch(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", when):
-            raise Stop("ISSUE_BEIJING_TIME_INVALID")
-        try:
-            due = datetime.strptime(when, "%Y-%m-%d %H:%M").replace(tzinfo=BEIJING).astimezone(timezone.utc)
-        except ValueError:
-            raise Stop("ISSUE_BEIJING_TIME_INVALID") from None
-    paths = optional(match["files"]).splitlines()
-    paths = [path.strip() for path in paths if path.strip()]
-    if (len(paths) > 3 or len({PurePosixPath(path).name for path in paths}) != len(paths)
-            or any(not path.startswith("evaluation-inputs/")
-                   or any(part in ("", ".", "..") for part in path.split("/"))
-                   or len(path.encode()) > 512
-                   or len(PurePosixPath(path).name.encode()) > 180
-                   or any(ord(c) < 32 or c == "\\" or ord(c) == 127 for c in path)
-                   for path in paths)):
-        raise Stop("ISSUE_REFERENCE_PATH_INVALID")
-    name = title.removeprefix(TITLE).strip()
+    paths = validate_paths([path.strip() for path in optional(match["files"]).splitlines() if path.strip()])
     prompt = match["prompt"]
-    if not name or len(name) > 120 or not prompt.strip() or len(prompt) > 100_000 or "\x00" in prompt:
+    if not prompt.strip() or len(prompt) > 100_000 or "\x00" in prompt:
         raise Stop("ISSUE_TITLE_OR_PROMPT_INVALID")
-    fingerprint = hashlib.sha256((title + "\x00" + body).encode()).hexdigest()
-    return {"number": issue["number"], "actor": owner, "title": name, "prompt": prompt,
-            "models": models, "repetitions": repetitions, "mode": mode, "due": due.isoformat() if due else None,
-            "paths": paths, "fingerprint": fingerprint}
+    return {**common, "prompt": prompt, "models": models, "repetitions": repetitions, "paths": paths}
 
 
 def check_same(client, task):
@@ -219,11 +251,18 @@ def check_same(client, task):
         raise Stop("ISSUE_CHANGED_AFTER_SELECTION")
 
 
-def loaded_files(client, task):
+def loaded_files(client, task, cache=None):
     attachments = []
     metadata = []
     for path in task["paths"]:
-        data = client.file(path)
+        if cache is not None and path in cache:
+            data = cache[path]
+        else:
+            data = client.file(path)
+            if cache is not None:
+                if sum(map(len, cache.values())) + len(data) > 4 * MAX_TOTAL:
+                    raise Stop("ISSUE_ALL_REFERENCE_FILES_TOO_LARGE")
+                cache[path] = data
         if not data or len(data) > MAX_FILE or data.startswith(b"version https://git-lfs.github.com/spec/v1\n"):
             raise Stop("ISSUE_FILE_EMPTY_LARGE_OR_LFS")
         if sum(len(item[1]) for item in attachments) + len(data) > MAX_TOTAL:
@@ -231,6 +270,26 @@ def loaded_files(client, task):
         attachments.append((PurePosixPath(path).name, data))
         metadata.append({"path": path, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()})
     return attachments, metadata
+
+
+def load_rounds(client, subtasks, credentials):
+    cache = {}
+    rounds = list(ordered_rounds(subtasks))
+    for turn in rounds:
+        check_credentials(turn["subtask_name"] + "\n" + turn["prompt"], credentials)
+        turn["attachments"], turn["reference_files"] = loaded_files(client, turn, cache)
+    for name, data in cache.items():
+        check_credentials(name + "\n" + data.decode("utf-8", errors="replace"), credentials)
+    return rounds
+
+
+def annotate_rounds(report, rounds):
+    report["conversation_schema"] = 2
+    del report["prompt"], report["files"]
+    for case, turn in zip(report["cases"], rounds, strict=True):
+        del case["iteration"], case["iterations"]
+        case.update({key: turn[key] for key in ("subtask", "subtask_name", "repetition", "repetitions", "round",
+                                               "rounds", "prompt", "reference_files")})
 
 
 def digest_status(task, report, client):
@@ -405,23 +464,44 @@ def execute(client, tasks, root=ROOT, open_site=None):
             check_same(client, task)
             if client.claimed(number):
                 raise Stop("ISSUE_ALREADY_CLAIMED")
-            attachments, file_info = loaded_files(client, task)
-            check_credentials(task["title"] + "\n" + task["prompt"], credentials)
-            for filename, data in attachments:
-                check_credentials(filename + "\n" + data.decode("utf-8", errors="replace"), credentials)
             store = Store(root / f"issue-{number}.sqlite3")
-            selected = store.save(dict(task, mode="queued"), attachments)
+            rounds, file_info = None, []
+            if "subtasks" in task:
+                check_credentials(task["title"], credentials)
+                rounds = load_rounds(client, task["subtasks"], credentials)
+                ordered_models = [turn["model"] for turn in rounds]
+                selected = store.save(dict(task, mode="queued", prompt="", models=list(dict.fromkeys(ordered_models))),
+                                      [], ordered_models=ordered_models)
+            else:
+                attachments, file_info = loaded_files(client, task)
+                check_credentials(task["title"] + "\n" + task["prompt"], credentials)
+                for filename, data in attachments:
+                    check_credentials(filename + "\n" + data.decode("utf-8", errors="replace"), credentials)
+                selected = store.save(dict(task, mode="queued"), attachments)
             queued = store.claim(False)
             if not queued or queued["id"] != selected["id"]:
                 raise Stop("LOCAL_QUEUE_CLAIM_FAILED")
-            client.attach_claim(number)
+            claim_comment = client.attach_claim(number)
             claimed = True
-            run_task(store, queued, site, before_send=lambda: check_same(client, task), deadline=deadline)
+            progress_callback = None
+            if rounds and claim_comment:
+                plan = [{"total": sub["repeats"] * len(sub["rounds"])} for sub in task["subtasks"]]
+                progress_callback = lambda ordinal, turn: client.conversation_progress(claim_comment, plan, ordinal, turn)
+            run_task(store, queued, site, before_send=lambda: check_same(client, task),
+                     deadline=deadline, rounds=rounds, on_progress=progress_callback)
             report = store.get(queued["id"])
+            if progress_callback and report["state"] == "done":
+                progress_callback(len(rounds), rounds[-1])
             report.update(github_issue=number, github_commit=client.sha, reference_files=file_info,
                           issue_execution_mode=task["mode"], issue_earliest_at_utc=task["due"],
                           execution_source="synthetic-fixture" if fixture else "zeekeai")
-            check_credentials(json.dumps(report, ensure_ascii=False), credentials)
+            if rounds:
+                annotate_rounds(report, rounds)
+                del report["reference_files"]
+            serialized = json.dumps(report, ensure_ascii=False)
+            check_credentials(serialized, credentials)
+            if rounds and AUTH_PATTERN.search(serialized):
+                raise Stop("PRIVATE_VALUE_DETECTED")
             reports.append(report)
             result = digest_status(task, report, client)
             export_results(results, reports, client.run)

@@ -142,13 +142,14 @@ class Store:
                 items.append(item)
             return items, len(tasks) > 50
 
-    def save(self, payload, attachments, task_id=None):
+    def save(self, payload, attachments, task_id=None, *, ordered_models=None):
         title, prompt = payload.get("title"), payload.get("prompt")
         models, mode = payload.get("models"), payload.get("mode")
         keep = payload.get("keep", [])
         if not isinstance(title, str) or not title.strip() or len(title) > 120:
             raise Invalid("请填写 1 至 120 字的任务名称。")
-        if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 100_000 or "\x00" in prompt:
+        if (not isinstance(prompt, str) or len(prompt) > 100_000 or "\x00" in prompt
+                or (ordered_models is None and not prompt.strip())):
             raise Invalid("请填写有效的提示词，最多 100,000 字。")
         if (not isinstance(models, list) or not models or len(models) > len(MODELS)
                 or any(not isinstance(model, str) or model not in MODELS for model in models)
@@ -159,7 +160,12 @@ class Store:
                 model not in models or type(count) is not int or not 1 <= count <= MAX_REPEATS
                 for model, count in repetitions.items())):
             raise Invalid(f"所选模型的重复次数必须是 1 至 {MAX_REPEATS}。")
-        planned = [model for model in models for _ in range(repetitions.get(model, 1))]
+        if ordered_models is None:
+            planned = [model for model in models for _ in range(repetitions.get(model, 1))]
+        else:
+            planned = list(ordered_models)
+            if not planned or set(planned) != set(models):
+                raise Invalid("对话配置与模型清单不一致。")
         if mode not in ("draft", "scheduled", "queued"):
             raise Invalid("无效的执行方式。")
         if not isinstance(keep, list) or len(keep) > 3 or any(not isinstance(n, str) for n in keep):

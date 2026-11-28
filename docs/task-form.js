@@ -1,3 +1,6 @@
+import { createConversationEditor, validPath } from "./conversation-editor.js?v=1";
+import { createPromptLibrary } from "./prompt-library.js?v=1";
+
 const REPOSITORY = "Q-1844/zeekeai-public-evaluation";
 const HOST = "https://q-1844.github.io";
 const ROOT_PATH = "/zeekeai-public-evaluation/";
@@ -5,7 +8,6 @@ const WEB = `https://github.com/${REPOSITORY}`;
 const API_HOST = "https://api.github.com";
 const API = `${API_HOST}/repos/${REPOSITORY}`;
 const OWNER_ID = 224496659;
-const MAX_REPEATS = 10;
 const MODELS = new Map([
   ["gemini-4-argon", "Gemini"], ["glm-5.3", "GLM"], ["kimi-k3.1-pro", "Kimi"],
   ["qwen3.8-max", "Qwen"], ["deepseek-v4.1-flash", "DeepSeek"]
@@ -19,42 +21,29 @@ const ISSUE_TITLE = "[公开评测] ";
 const $ = (id) => document.getElementById(id);
 const dialog = $("task-dialog");
 const form = $("task-form");
-const fileInput = $("task-files");
 const modeInput = $("task-mode");
 const tokenInput = $("task-token");
 const auth = $("task-auth");
 const clearToken = $("task-clear-token");
 const direct = $("direct-submit");
 const fallback = $("github-submit");
-const selectable = [...$("task-models").querySelectorAll("input")];
-const repeatList = $("task-repeat-list");
-const repeatFields = new Map();
-for (const [model, brand] of MODELS) {
-  const row = document.createElement("label");
-  row.hidden = true;
-  const text = document.createElement("span");
-  text.textContent = `${brand} 次数`;
-  const input = document.createElement("input");
-  input.type = "number";
-  input.min = "1";
-  input.max = String(MAX_REPEATS);
-  input.step = "1";
-  input.defaultValue = "1";
-  input.inputMode = "numeric";
-  row.append(text, input);
-  repeatList.append(row);
-  repeatFields.set(model, { row, input });
-}
 const canSubmit = window.top === window && location.origin === HOST
   && [ROOT_PATH, ROOT_PATH + "index.html"].includes(location.pathname);
 let busy = false;
-let browsing = false;
 let listedFiles = null;
 let outcomeUnknown = false;
-let formWasOpened = false;
 let draftSnapshot = null;
 let tabToken = "";
 let authRevision = 0;
+let reviewedBody = null;
+const library = createPromptLibrary();
+const editor = createConversationEditor({
+  models: MODELS,
+  files: repositoryFiles,
+  uploadURL: WEB + "/upload/main/evaluation-inputs",
+  library,
+  onChange: invalidateReview
+});
 
 function note(text, error = false, issue = null) {
   const box = $("task-feedback");
@@ -69,25 +58,6 @@ function note(text, error = false, issue = null) {
     link.rel = "noreferrer";
     box.append(link);
   }
-}
-
-function chosenModels() {
-  return selectable.filter((button) => button.checked).map((button) => button.value);
-}
-
-function updateModels() {
-  const models = new Set(chosenModels());
-  repeatList.hidden = models.size === 0;
-  let total = 0;
-  let valid = true;
-  for (const [model, { row, input }] of repeatFields) {
-    row.hidden = !models.has(model);
-    if (row.hidden) continue;
-    const count = input.valueAsNumber;
-    valid &&= Number.isInteger(count) && count >= 1 && count <= MAX_REPEATS;
-    total += count;
-  }
-  $("task-model-count").textContent = models.size ? `已选 ${models.size} 项${valid ? ` · 共 ${total} 次` : ""}` : "可多选";
 }
 
 function updateTime() {
@@ -113,15 +83,25 @@ function forgetTabToken() {
   tokenInput.value = "";
 }
 
+function invalidateReview() {
+  if (reviewedBody === null) return;
+  reviewedBody = null;
+  draftSnapshot = null;
+  fallback.href = WEB + "/issues/new";
+  fallback.hidden = true;
+  direct.hidden = true;
+  $("review-task").hidden = false;
+  $("task-review").hidden = true;
+  $("task-long").hidden = true;
+  $("task-long-body").value = "";
+  closeAuth();
+}
+
 function resetTask() {
   form.reset();
   outcomeUnknown = false;
-  draftSnapshot = null;
-  closeAuth();
-  $("task-long").hidden = true;
-  $("task-long-body").value = "";
-  $("task-file-list").hidden = true;
-  updateModels();
+  invalidateReview();
+  editor.reset();
   updateTime();
 }
 
@@ -130,63 +110,20 @@ function openForm(event) {
   event.preventDefault();
   const fromBoard = [...document.querySelectorAll("#model-choices [aria-pressed='true']")]
     .map((item) => item.dataset.model);
-  if (!formWasOpened || event.currentTarget.id === "preset-link"
-      || (!chosenModels().length && fromBoard.length)) {
-    for (const input of selectable) input.checked = fromBoard.includes(input.value);
-  }
-  formWasOpened = true;
-  updateModels();
+  editor.seed(fromBoard);
   dialog.showModal();
   $("task-name").focus();
 }
 
-function inputPaths() {
-  return fileInput.value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-}
-
-function last(path) { return path.slice(path.lastIndexOf("/") + 1); }
-
-function validPath(path) {
-  const bytes = new TextEncoder();
-  return path.startsWith("evaluation-inputs/") && !/[\\\u0000-\u001f\u007f]/.test(path)
-    && path.split("/").every((item) => item !== "" && item !== "." && item !== "..")
-    && bytes.encode(path).length <= 512 && bytes.encode(last(path)).length <= 180;
-}
-
 function taskData() {
   const name = $("task-name").value.trim();
-  const prompt = $("task-prompt").value;
-  const models = chosenModels();
-  const paths = inputPaths();
   const mode = modeInput.value;
   const clock = $("task-time").value;
   if (!name || name.length > 120) {
     $("task-name").focus();
-    throw new Error("请填写任务名称，最多 120 字。");
+    throw new Error("请填写大任务名称，最多 120 字。");
   }
-  if (!prompt.trim() || prompt.includes("\u0000")) {
-    $("task-prompt").focus();
-    throw new Error("请填写有效的提示词。");
-  }
-  if (!models.length || models.some((id) => !MODELS.has(id))) {
-    selectable[0].focus();
-    throw new Error("至少选择一个评测模型。");
-  }
-  const repetitions = [];
-  for (const model of models) {
-    const { input } = repeatFields.get(model);
-    const count = input.valueAsNumber;
-    if (!Number.isInteger(count) || count < 1 || count > MAX_REPEATS) {
-      input.focus();
-      throw new Error(`${MODELS.get(model)} 的重复次数须为 1 至 ${MAX_REPEATS} 的整数。`);
-    }
-    if (count > 1) repetitions.push(`${model}=${count}`);
-  }
-  if (paths.length > 3 || paths.some((path) => !validPath(path))
-      || new Set(paths.map(last)).size !== paths.length) {
-    fileInput.focus();
-    throw new Error("请填写 evaluation-inputs/ 下的仓库路径，最多三个，且文件名须互不相同。");
-  }
+  const subtasks = editor.read();
   if (!MODES.has(mode)) throw new Error("请选择有效的执行方式。");
   if (mode === "scheduled" && clock && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(clock)) {
     $("task-time").focus();
@@ -197,18 +134,62 @@ function taskData() {
     throw new Error("请确认任务和结果均可公开。");
   }
   const title = ISSUE_TITLE + name;
+  const when = mode === "scheduled" && clock ? clock.replace("T", " ") : EMPTY;
+  const fenced = "### 对话配置\n\n" + "```json\n" + JSON.stringify({ version: 2, subtasks }, null, 2) + "\n```";
   const body = [
     "### 执行方式", MODES.get(mode), "### 公开确认", "- [X] " + PUBLIC,
-    "### 模型", models.map((id) => `${MODELS.get(id)} · ${id}`).join(", "),
-    ...(repetitions.length ? ["### 重复次数", repetitions.join("\n")] : []),
-    "### 最早执行时间", mode === "scheduled" && clock ? clock.replace("T", " ") : EMPTY,
-    "### 参考文件", paths.join("\n") || EMPTY, "### 原始提示词", prompt
+    "### 最早执行时间", when, fenced
   ].join("\n\n");
   if (body.length > 65_000) throw new Error("任务正文超过 GitHub 可接受的长度，请缩短提示词。");
   if (/(github_pat_[A-Za-z0-9_]{24,}|gh[pousr]_[A-Za-z0-9]{24,})/.test(title + "\n" + body)) {
     throw new Error("任务中疑似包含 GitHub 凭证。请移除凭证后再提交公开任务。");
   }
-  return { title, body };
+  return { title, body, name, mode, when, subtasks };
+}
+
+function reviewTask() {
+  if (busy || outcomeUnknown) return;
+  const task = validated();
+  if (!task) return;
+  function text(tag, content) {
+    const item = document.createElement(tag);
+    item.textContent = content;
+    return item;
+  }
+  const description = [task.name, MODES.get(task.mode), task.when === EMPTY ? "" : task.when + " 北京时间"];
+  const content = $("review-content");
+  content.replaceChildren(text("p", description.filter(Boolean).join(" · ")));
+  for (const [index, subtask] of task.subtasks.entries()) {
+    const details = document.createElement("details");
+    details.open = index === 0;
+    details.append(text("summary", (index + 1) + ". " + subtask.name + " · " + subtask.repeats + " 次独立对话"));
+    for (const [round, turn] of subtask.rounds.entries()) {
+      const block = document.createElement("div");
+      block.className = "review-round";
+      block.append(text("strong", "第 " + (round + 1) + " 轮 · " + turn.model), text("pre", turn.prompt));
+      if (turn.paths.length) block.append(text("small", "参考文件 · " + turn.paths.join("、")));
+      details.append(block);
+    }
+    content.append(details);
+  }
+  reviewedBody = task.title + "\n" + task.body;
+  $("task-review").hidden = false;
+  $("review-task").hidden = true;
+  direct.hidden = !canSubmit;
+  fallback.hidden = false;
+  $("review-title").focus();
+  note("");
+}
+
+function approved() {
+  if (reviewedBody === null) return null;
+  const task = validated();
+  if (!task || reviewedBody !== task.title + "\n" + task.body) {
+    invalidateReview();
+    if (task) note("配置已更新，请重新检查后提交。", true);
+    return null;
+  }
+  return task;
 }
 
 function validated() {
@@ -223,59 +204,23 @@ function issueURL(task, includeBody) {
   return url.href;
 }
 
-async function listFiles() {
-  const box = $("task-file-list");
-  if (browsing) return;
-  if (!box.hidden) {
-    box.hidden = true;
-    return;
-  }
-  if (outcomeUnknown) return;
-  browsing = true;
-  box.hidden = false;
-  const content = document.createElement("p");
-  content.textContent = "正在读取仓库文件…";
-  box.replaceChildren(content);
-  try {
-    if (!listedFiles) {
-      const response = await fetch(API + "/git/trees/main?recursive=1", {
-        credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(9000)
-      });
-      if (!response.ok) throw new Error();
-      const payload = await response.json();
-      listedFiles = (payload.tree || []).filter((file) => file.type === "blob" && file.size <= 8 * 1024 * 1024
-        && typeof file.path === "string" && validPath(file.path) && file.path !== "evaluation-inputs/README.md")
-        .slice(0, 35);
-    }
-    if (!listedFiles.length) {
-      content.textContent = "暂未找到资料，可在 GitHub 上传。";
-      return;
-    }
-    box.replaceChildren(...listedFiles.map((file) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = file.path.slice("evaluation-inputs/".length);
-      button.title = file.path;
-      button.addEventListener("click", () => {
-        const paths = inputPaths();
-        if (paths.includes(file.path)) {
-          note("该文件已选。");
-          return;
-        }
-        if (paths.length >= 3) {
-          note("一项任务最多引用 3 个文件。", true);
-          return;
-        }
-        fileInput.value = [...paths, file.path].join("\n");
-        note("已添加参考资料。");
-      });
-      return button;
-    }));
-  } catch {
-    content.textContent = "暂时无法读取文件。可手动填写仓库路径。";
-  } finally {
-    browsing = false;
-  }
+function fetchTimed(url, options, timeout) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  return fetch(url, { ...options, signal: controller.signal }).finally(() => clearTimeout(timer));
+}
+
+async function repositoryFiles() {
+  if (listedFiles) return listedFiles;
+  const response = await fetchTimed(API + "/git/trees/main?recursive=1", {
+    credentials: "omit", referrerPolicy: "no-referrer"
+  }, 9000);
+  if (!response.ok) throw new Error();
+  const payload = await response.json();
+  listedFiles = (payload.tree || []).filter((file) => file.type === "blob" && file.size <= 8 * 1024 * 1024
+    && typeof file.path === "string" && validPath(file.path) && file.path !== "evaluation-inputs/README.md")
+    .slice(0, 50);
+  return listedFiles;
 }
 
 function prepareFallback(event) {
@@ -283,7 +228,7 @@ function prepareFallback(event) {
     event.preventDefault();
     return;
   }
-  const task = validated();
+  const task = approved();
   if (!task) {
     event.preventDefault();
     return;
@@ -309,12 +254,11 @@ function prepareFallback(event) {
 function apiRequest(url, token, payload) {
   const headers = { Accept: "application/vnd.github+json", Authorization: "Bearer " + token };
   if (payload) headers["Content-Type"] = "application/json";
-  return fetch(url, {
+  return fetchTimed(url, {
     method: payload ? "POST" : "GET", headers,
     body: payload ? JSON.stringify(payload) : undefined,
     credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store", redirect: "error",
-    signal: AbortSignal.timeout(15_000)
-  });
+  }, 15_000);
 }
 
 function setBusy(value) {
@@ -322,6 +266,10 @@ function setBusy(value) {
   direct.disabled = value || outcomeUnknown;
   $("task-close").disabled = value;
   clearToken.disabled = value;
+  $("batch-settings").inert = value;
+  $("conversation-editor").inert = value;
+  $("task-consent").disabled = value;
+  $("edit-review").disabled = value;
   fallback.setAttribute("aria-disabled", String(value || outcomeUnknown));
   direct.textContent = value ? "提交中…" : auth.hidden ? "直接提交" : "确认提交";
 }
@@ -344,7 +292,7 @@ function unknown() {
 
 async function publish() {
   if (!canSubmit || busy || outcomeUnknown) return;
-  const task = validated();
+  const task = approved();
   if (!task) return;
   if (auth.hidden && !tabToken) {
     $("task-long").hidden = true;
@@ -383,7 +331,7 @@ async function publish() {
     }
     note("正在创建公开任务。");
     sending = true;
-    const response = await apiRequest(API + "/issues", token, task);
+    const response = await apiRequest(API + "/issues", token, { title: task.title, body: task.body });
     if (response.status !== 201) {
       if ([401, 403, 404].includes(response.status)) {
         forgetTabToken();
@@ -415,16 +363,14 @@ async function publish() {
 }
 
 for (const item of document.querySelectorAll("[data-new-task]")) item.addEventListener("click", openForm);
-direct.hidden = !canSubmit;
 form.addEventListener("submit", (event) => event.preventDefault());
 form.addEventListener("input", (event) => {
-  if (event.target === tokenInput || event.target === $("task-long-body")) return;
-  fallback.href = WEB + "/issues/new";
-  if (!draftSnapshot) return;
-  draftSnapshot = null;
-  $("task-long").hidden = true;
-  $("task-long-body").value = "";
+  if (event.target === tokenInput || event.target === $("task-long-body") || event.target === $("task-remember")) return;
+  invalidateReview();
 });
+$("review-task").addEventListener("click", reviewTask);
+$("edit-review").addEventListener("click", () => { invalidateReview(); $("task-name").focus(); });
+$("prompt-library-main").addEventListener("click", () => library.open());
 fallback.addEventListener("click", prepareFallback);
 direct.addEventListener("click", publish);
 clearToken.addEventListener("click", () => {
@@ -439,10 +385,7 @@ dialog.addEventListener("close", () => {
   if (!outcomeUnknown) note("");
 });
 window.addEventListener("pagehide", forgetTabToken);
-$("task-models").addEventListener("change", updateModels);
-repeatList.addEventListener("input", updateModels);
 modeInput.addEventListener("change", updateTime);
-$("browse-files").addEventListener("click", listFiles);
 $("copy-task").addEventListener("click", async () => {
   if (!draftSnapshot) return;
   try {
@@ -455,6 +398,5 @@ $("copy-task").addEventListener("click", async () => {
   }
 });
 if (location.hash === "#new-task" && dialog.showModal) {
-  updateModels();
   dialog.showModal();
 }

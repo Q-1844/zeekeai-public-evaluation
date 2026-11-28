@@ -192,7 +192,23 @@ def check_fallback_ui(page):
         return "ON_UNAVAILABLE"
     return "OFF_CONFIRMED_UI" if state=="false" else "UNVERIFIED"
 
-def wait_completed(page, expected_prompt, timeout_seconds=600, check_access=lambda: None):
+def message_history(page, limit=None):
+    """Capture the message positions, roles and rendered content without exporting them."""
+    rows = page.locator(MESSAGES).evaluate_all("""(messages, limit) =>
+        messages.slice(0, limit === null ? messages.length : limit).map(message => {
+            const user = message.classList.contains("justify-end");
+            const body = message.querySelector(user ? ".whitespace-pre-wrap" : ".space-y-4");
+            return [message.dataset.msgIndex, user, body?.textContent ?? null];
+        })""", limit)
+    return tuple(tuple(row) for row in rows)
+
+
+def check_history(page, previous):
+    if previous and message_history(page, len(previous)) != previous:
+        raise Stop("CONVERSATION_HISTORY_CHANGED")
+
+
+def wait_completed(page, expected_prompt, timeout_seconds=600, check_access=lambda: None, *, previous=()):
     """Only the new user message and its following new assistant node count."""
     deadline=time.monotonic()+timeout_seconds
     started=time.monotonic()
@@ -200,9 +216,11 @@ def wait_completed(page, expected_prompt, timeout_seconds=600, check_access=lamb
     stable_text=None
     stable_at=None
     user_seen=False
+    index = len(previous)
     while time.monotonic()<deadline:
         check_access()
         guard(page)
+        check_history(page, previous)
         # An answer or prompt can quote an error message. Only site UI outside
         # the message bodies should cause an error.
         if visible(page.get_by_text(ERRORS).and_(
@@ -210,13 +228,13 @@ def wait_completed(page, expected_prompt, timeout_seconds=600, check_access=lamb
             raise Stop("SITE_REPORTED_ERROR")
         busy=visible(page.locator(STOP))
         saw_busy |= busy
-        user=page.locator(USER+'[data-msg-index="0"]')
+        user=page.locator(USER+f'[data-msg-index="{index}"]')
         if user.count()==1:
             bubble=user.locator(".whitespace-pre-wrap")
             if bubble.count()==1 and expected_prompt.strip() in bubble.inner_text(timeout=3000).strip():
                 user_seen=True
-        msg=page.locator(ASSISTANT+'[data-msg-index="1"]')
-        if page.locator(MESSAGES).count()>2:
+        msg=page.locator(ASSISTANT+f'[data-msg-index="{index + 1}"]')
+        if page.locator(MESSAGES).count()>index+2:
             raise Stop("UNEXPECTED_MESSAGE_COUNT")
         if user_seen and msg.count()==1:
             body=msg.locator(BODY)
@@ -248,6 +266,10 @@ def wait_reply(page, expected_prompt, nonce, timeout_seconds=600):
                   reply_sha256=hashlib.sha256(text.encode()).hexdigest(),reply_length=len(text))
     return result
 
+def composer_text(page, text, *, exact=False):
+    return page.get_by_text(text, exact=exact).and_(page.locator(f":not({MESSAGES}, {MESSAGES} *)"))
+
+
 def upload_files(page, files):
     guard(page)
     upload=page.locator('input[type="file"][multiple]')
@@ -257,10 +279,10 @@ def upload_files(page, files):
 
     def ready():
         guard(page)
-        if visible(page.get_by_text(ERRORS)):
+        if visible(composer_text(page, ERRORS)):
             raise Stop("UPLOAD_REPORTED_ERROR")
-        return all(visible(page.get_by_text(file["name"],exact=True)) for file in files) and not visible(
-            page.get_by_text(re.compile("上传中|解析中")))
+        return all(visible(composer_text(page, file["name"], exact=True)) for file in files) and not visible(
+            composer_text(page, re.compile("上传中|解析中")))
 
     wait_until(page,ready,90,"UPLOAD_CHIP_NOT_CONFIRMED")
     return "FILENAME_CHIP_CONFIRMED"
@@ -281,9 +303,9 @@ def upload_fixture(page,nonce):
     wait_until(page,ready,60,"UPLOAD_CHIP_NOT_CONFIRMED")
     return "FILENAME_CHIP_CONFIRMED"
 
-def response_markdown(page):
+def response_markdown(page, index=1):
     """Read the native Markdown for the already confirmed assistant message."""
-    msg=page.locator(ASSISTANT+'[data-msg-index="1"]')
+    msg=page.locator(ASSISTANT+f'[data-msg-index="{index}"]')
     loc=msg.locator('button[title="下载 MD"]')
     if loc.count()!=1:
         raise Stop("MD_BUTTON_NOT_UNIQUE")
