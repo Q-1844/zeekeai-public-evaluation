@@ -1,6 +1,142 @@
 {
   "schema": 1,
   "results": {
+    "evaluation-46130988495-1": {
+      "source": "zeekeai",
+      "tasks": [
+        {
+          "issue": 11,
+          "title": "多轮测试",
+          "cases": [
+            {
+              "model": "glm-5.3",
+              "state": "done",
+              "points": 20,
+              "seconds": 311.75,
+              "subtask": 1,
+              "repetition": 1,
+              "round": 1
+            },
+            {
+              "model": "glm-5.3",
+              "state": "done",
+              "points": 24,
+              "seconds": 165.71,
+              "subtask": 1,
+              "repetition": 1,
+              "round": 2
+            },
+            {
+              "model": "kimi-k3.1-pro",
+              "state": "done",
+              "points": 56,
+              "seconds": 176.0,
+              "subtask": 1,
+              "repetition": 1,
+              "round": 3
+            },
+            {
+              "model": "glm-5.3",
+              "state": "done",
+              "points": 15,
+              "seconds": 105.09,
+              "subtask": 1,
+              "repetition": 2,
+              "round": 1
+            },
+            {
+              "model": "glm-5.3",
+              "state": "done",
+              "points": 27,
+              "seconds": 167.32,
+              "subtask": 1,
+              "repetition": 2,
+              "round": 2
+            },
+            {
+              "model": "kimi-k3.1-pro",
+              "state": "done",
+              "points": 55,
+              "seconds": 148.66,
+              "subtask": 1,
+              "repetition": 2,
+              "round": 3
+            },
+            {
+              "model": "gemini-4-argon",
+              "state": "done",
+              "points": 28,
+              "seconds": 156.82,
+              "subtask": 2,
+              "repetition": 1,
+              "round": 1
+            },
+            {
+              "model": "glm-5.3",
+              "state": "done",
+              "points": 24,
+              "seconds": 159.42,
+              "subtask": 2,
+              "repetition": 1,
+              "round": 2
+            },
+            {
+              "model": "kimi-k3.1-pro",
+              "state": "done",
+              "points": 99,
+              "seconds": 316.78,
+              "subtask": 2,
+              "repetition": 1,
+              "round": 3
+            },
+            {
+              "model": "kimi-k3.1-pro",
+              "state": "done",
+              "points": 54,
+              "seconds": 405.61,
+              "subtask": 3,
+              "repetition": 1,
+              "round": 1
+            },
+            {
+              "model": "glm-5.3",
+              "state": "done",
+              "points": 16,
+              "seconds": 90.53,
+              "subtask": 3,
+              "repetition": 1,
+              "round": 2
+            },
+            {
+              "model": "glm-5.3",
+              "state": "done",
+              "points": 19,
+              "seconds": 117.46,
+              "subtask": 3,
+              "repetition": 1,
+              "round": 3
+            }
+          ],
+          "subtasks": [
+            {
+              "name": "小任务 1",
+              "repeats": 2,
+              "rounds": 3
+            },
+            {
+              "name": "小任务 1 · 副本",
+              "repeats": 1,
+              "rounds": 3
+            },
+            {
+              "name": "小任务 1 · 副本",
+              "repeats": 1,
+              "rounds": 3
+            }
+          ]
+        }
+      ]
+    },
     "evaluation-46119171906-1": {
       "source": "zeekeai",
       "tasks": [
