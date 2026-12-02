@@ -1,6 +1,6 @@
 /* Full-viewport spatial composition. The rain scene is one continuous real
    background; semantic HTML controls remain readable, independent layers. */
-:root { --float-x:0px;--float-y:0px; }
+:root { --float-x:0px;--float-y:0px;--float-rx:0deg;--float-ry:0deg; }
 .rain-world { position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none;background:radial-gradient(ellipse at 50% 45%,#263d54 0,#111f30 34%,#070d17 85%); }
 .rain-world canvas { position:absolute;inset:0;display:block;width:100%;height:100%;pointer-events:none; }
 .world-vignette { position:fixed;inset:0;z-index:1;pointer-events:none;background:linear-gradient(180deg,rgba(3,8,16,.24),transparent 32%,transparent 66%,rgba(3,8,16,.46)); }
@@ -20,8 +20,8 @@
 .workbench { max-width:1450px;padding:32px 30px 23px;margin:auto;min-width:0; }
 .workbench:focus { outline:none; }
 .floating-layout { display:grid;grid-template-columns:minmax(295px,340px) minmax(200px,1fr) minmax(300px,350px);gap:30px;align-items:start;min-height:540px; }
-.float-card,.weather-controls { border:1px solid rgba(170,199,224,.25);background:linear-gradient(150deg,rgba(21,36,51,.88),rgba(8,17,29,.81));backdrop-filter:blur(12px) saturate(119%);-webkit-backdrop-filter:blur(12px) saturate(119%);box-shadow:0 24px 58px rgba(0,0,0,.37),inset 0 1px 0 rgba(231,245,255,.075);border-radius:17px;min-width:0; }
-.float-card { transform:translate3d(calc(var(--float-x)*var(--depth,1)),calc(var(--float-y)*var(--depth,1)),0); }
+.float-card,.weather-controls { border:1px solid rgba(170,199,224,.30);background:linear-gradient(150deg,rgba(21,36,51,.79),rgba(8,17,29,.72));backdrop-filter:blur(12px) saturate(119%);-webkit-backdrop-filter:blur(12px) saturate(119%);box-shadow:0 24px 58px rgba(0,0,0,.40),0 0 28px rgba(72,115,144,.08),inset 0 1px 0 rgba(231,245,255,.12);border-radius:17px;min-width:0; }
+.float-card { transform:perspective(1400px) translate3d(calc(var(--float-x)*var(--depth,1)),calc(var(--float-y)*var(--depth,1)),0) rotateX(calc(var(--float-rx)*var(--depth,1))) rotateY(calc(var(--float-ry)*var(--depth,1))); }
 .experiment-card { --depth:-.7;padding:25px 21px 21px;margin-top:58px; }
 .card-heading { display:flex;align-items:flex-start;justify-content:space-between;gap:10px; }
 .card-heading h2 { font-size:24px;font-weight:620;letter-spacing:-.025em; }

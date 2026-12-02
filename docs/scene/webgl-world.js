@@ -1,8 +1,8 @@
 import * as THREE from "../vendor/three/three.module.min.js";
-import { createRainVolume, createRipples } from "./rain-volume.js?v=3";
-import { createWater } from "./water.js?v=3";
-import { createSky, createMist } from "./sky.js?v=3";
-import { clamp } from "./math.js?v=3";
+import { createRainVolume, createRipples } from "./rain-volume.js?v=4";
+import { createWater } from "./water.js?v=4";
+import { createSky, createMist } from "./sky.js?v=4";
+import { clamp } from "./math.js?v=4";
 
 export class WebGLWorld {
   constructor(root,compact,onLost){

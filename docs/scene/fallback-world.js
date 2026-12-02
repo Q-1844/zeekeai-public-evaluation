@@ -1,5 +1,5 @@
-import { makeRainData } from "./rain-data.js?v=3";
-import { clamp, seeded, TAU } from "./math.js?v=3";
+import { makeRainData } from "./rain-data.js?v=4";
+import { clamp, seeded, TAU } from "./math.js?v=4";
 
 // This path is used only when WebGL2 cannot create a context. It preserves
 // the same continuous rain volume, depth order, light direction and water
@@ -8,13 +8,13 @@ export class FallbackWorld {
   constructor(canvas,compact){
     this.canvas=canvas;this.ctx=canvas.getContext("2d",{alpha:false});this.compact=compact;
     this.intensity=.85;this.width=0;this.height=0;
-    const rain=makeRainData(compact),count=compact?820:2050;
+    const rain=makeRainData(compact),count=compact?1350:3500;
     const random=seeded(90521);this.drops=[];
     for(let i=0;i<count;i++){
       const index=Math.floor(random()*rain.count),l=index*3,f=index*4,a=index*2;
       this.drops.push({x:rain.locations[l],z:rain.locations[l+1],phase:rain.locations[l+2],roof:rain.fall[f],rate:rain.fall[f+1],length:rain.fall[f+2],weight:rain.appearance[a],seed:rain.appearance[a+1],tier:rain.locations[l+1]>6?2:rain.locations[l+1]>-9?1:0});
     }
-    this.ripples=this.drops.filter((_,i)=>i%16===0).slice(0,compact?55:100);
+    this.ripples=this.drops.filter((p,i)=>i%9===0&&p.z>-13).slice(0,compact?85:180);
   }
   resize(width,height){
     if(!this.ctx)return;
@@ -28,36 +28,55 @@ export class FallbackWorld {
     const {ctx,width:w,height:h}=this;if(!ctx||!w||!h)return;
     const horizon=h*.425+py*6,focal=h/(2*Math.tan((w<620?49:42)*Math.PI/360));
     const project=(x,y,z)=>{const d=Math.max(1,18.6-z),s=focal/d;return{x:w*.5+(x-px*.8)*s,y:horizon+(5.15-y+py*.2)*s,s,d};};
-    const sky=ctx.createLinearGradient(0,0,0,h);sky.addColorStop(0,"#050a13");sky.addColorStop(.36,"#0a1725");sky.addColorStop(.52,"#243747");sky.addColorStop(.70,"#0a1622");sky.addColorStop(1,"#050c14");
+    const sky=ctx.createLinearGradient(0,0,0,h);sky.addColorStop(0,"#040710");sky.addColorStop(.32,"#0b1520");sky.addColorStop(.49,"#152936");sky.addColorStop(.60,"#15242f");sky.addColorStop(.76,"#09141d");sky.addColorStop(1,"#050b13");
     ctx.globalAlpha=1;ctx.globalCompositeOperation="source-over";ctx.fillStyle=sky;ctx.fillRect(0,0,w,h);
-    ctx.save();ctx.translate(w*.52,horizon+9);ctx.scale(1,.23);
-    const glow=ctx.createRadialGradient(0,0,0,0,0,w*.55);glow.addColorStop(0,"rgba(138,172,192,.24)");glow.addColorStop(.44,"rgba(70,115,146,.105)");glow.addColorStop(1,"rgba(13,35,51,0)");ctx.fillStyle=glow;ctx.fillRect(-w,-w,w*2,w*2);ctx.restore();
-    // The plane begins at the true distant horizon; a dim silver seam and
-    // horizontal highlights make the reflected space continuous.
-    const seam=ctx.createLinearGradient(0,0,w,0);seam.addColorStop(0,"rgba(136,183,210,0)");seam.addColorStop(.55,"rgba(164,201,224,.22)");seam.addColorStop(1,"rgba(136,183,210,0)");ctx.fillStyle=seam;ctx.fillRect(0,horizon+2,w,1);
+    // A low, wide pool of backlight and two soft mist banks create a lit
+    // volume above the water, without a hard artificial horizon line.
+    for(const [x,y,sx,sy,opacity] of [[.51,.59,.66,.12,.53],[.24,.51,.40,.19,.23],[.78,.57,.43,.10,.25]]){
+      ctx.save();ctx.translate(w*x,h*y);ctx.scale(w*sx,h*sy);
+      const glow=ctx.createRadialGradient(0,0,0,0,0,1);glow.addColorStop(0,`rgba(155,186,202,${opacity})`);glow.addColorStop(.42,`rgba(99,144,168,${opacity*.45})`);glow.addColorStop(1,"rgba(13,35,51,0)");ctx.fillStyle=glow;ctx.fillRect(-1,-1,2,2);ctx.restore();
+    }
     ctx.globalCompositeOperation="screen";
+    // Reflection takes the same x/z and fall phase as the rain above.
+    // It is shorter and softer, following the water's perspective.
+    ctx.strokeStyle="#bddbeb";ctx.lineWidth=.78;
+    for(let group=0;group<3;group++){
+      ctx.globalAlpha=(.06+group*.045)*this.intensity;ctx.beginPath();
+      for(const p of this.drops){if(Math.min(2,Math.floor(p.seed*3))!==group)continue;const y=p.roof*(1-(p.phase+time*p.rate)%1);if(y>6.4)continue;
+        const a=project(p.x+.035*y,-y*.66,p.z),b=project(p.x-.035,-(y+p.length)*.70,p.z);
+        if(a.x<-3||a.x>w+3||a.y>h)continue;ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);
+      }ctx.stroke();
+    }
+    // Pre-project all visible streaks once and batch by depth/highlight.
+    // A luminous short head over a softer tail imitates a lit moving drop,
+    // rather than drawing every drop as a uniform gray bar.
+    const batches=Array.from({length:9},()=>[]);
+    for(const p of this.drops){
+      const y=p.roof*(1-(p.phase+time*p.rate)%1),tail=Math.min(p.roof,y+p.length);
+      const x=p.x+.045*y+.075*Math.sin(p.seed*18+time*.8);
+      const a=project(x,y,p.z),b=project(x+.045*(tail-y),tail,p.z);
+      if(a.x<-10||a.x>w+10||a.y<0||b.y>h)continue;
+      batches[p.tier*3+Math.min(2,Math.floor(p.seed*3))].push([a,b]);
+    }
     for(let tier=0;tier<3;tier++){
-      ctx.strokeStyle=["rgb(112,151,179)","rgb(158,194,217)","rgb(195,222,240)"][tier];
-      ctx.lineWidth=[.45,.72,1.3][tier];
+      ctx.strokeStyle=["rgb(150,180,195)","rgb(184,211,226)","rgb(213,234,245)"][tier];
+      ctx.lineWidth=[.54,.88,1.45][tier];
       for(let group=0;group<3;group++){
-        ctx.globalAlpha=(.075+group*.063)*(tier===2?1.05:1)*this.intensity;
+        const streaks=batches[tier*3+group],alpha=(.095+group*.095)*(tier*.24+1)*this.intensity;
+        ctx.globalAlpha=alpha*.55;
         ctx.beginPath();
-        for(const p of this.drops){
-          if(p.tier!==tier||Math.min(2,Math.floor(p.seed*3))!==group)continue;
-          const y=p.roof*(1-(p.phase+time*p.rate)%1),tail=Math.min(p.roof,y+p.length);
-          const x=p.x+.045*y+.075*Math.sin(p.seed*18+time*.8);
-          const a=project(x,y,p.z),b=project(x+.045*(tail-y),tail,p.z);
-          if(a.x<-10||a.x>w+10||a.y<0||b.y>h)continue;
-          ctx.moveTo(b.x,b.y);ctx.lineTo(a.x,a.y);
-        }ctx.stroke();
+        for(const [a,b] of streaks){ctx.moveTo(b.x,b.y);ctx.lineTo(a.x,a.y);}ctx.stroke();
+        ctx.globalAlpha=Math.min(.7,alpha*1.28);ctx.beginPath();
+        for(const [a,b] of streaks){ctx.moveTo(a.x+(b.x-a.x)*.32,a.y+(b.y-a.y)*.32);ctx.lineTo(a.x,a.y);}ctx.stroke();
       }
     }
-    ctx.globalAlpha=.058*this.intensity;ctx.strokeStyle="#bddbeb";ctx.lineWidth=.65;ctx.beginPath();
-    for(const p of this.drops){const y=p.roof*(1-(p.phase+time*p.rate)%1);if(y>3.1)continue;const a=project(p.x,-y*.52,p.z),b=project(p.x-.035,-(y+p.length)*.52,p.z);if(a.x<0||a.x>w||a.y>h)continue;ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);}
-    ctx.stroke();
-    for(const p of this.ripples){const phase=(p.phase+time*p.rate)%1;if(phase>.36)continue;const age=phase/.36,a=project(p.x,0,p.z);if(a.x<0||a.x>w||a.y>h)continue;const r=(.12+age*.95)*a.s;ctx.globalAlpha=(1-age)*(1-age)*.27*this.intensity;ctx.strokeStyle="#bdddea";ctx.lineWidth=.65;ctx.beginPath();ctx.ellipse(a.x,a.y,r,Math.max(1.2,r*.19),0,0,TAU);ctx.stroke();}
+    for(const p of this.ripples){const phase=(p.phase+time*p.rate)%1;if(phase>.36)continue;const age=phase/.36,a=project(p.x,0,p.z);if(a.x<0||a.x>w||a.y>h)continue;const r=(.12+age*.95)*a.s,fade=(1-age)*(1-age)*this.intensity;
+      ctx.globalAlpha=fade*.43;ctx.strokeStyle="#d6eaf3";ctx.lineWidth=.7;ctx.beginPath();ctx.ellipse(a.x,a.y,r,Math.max(.8,r*.19),0,0,TAU);ctx.stroke();
+      ctx.globalAlpha=fade*.16;ctx.beginPath();ctx.ellipse(a.x,a.y,r*.61,Math.max(.8,r*.12),0,0,TAU);ctx.stroke();
+      if(age<.20){ctx.globalAlpha=(1-age/.20)*.44*this.intensity;ctx.fillStyle="#e4f1f8";ctx.fillRect(a.x-.5,a.y-.5,1.4,1.4);}
+    }
     ctx.globalAlpha=1;ctx.globalCompositeOperation="source-over";
-    const vignette=ctx.createRadialGradient(w*.50,h*.52,h*.22,w*.50,h*.52,Math.max(w,h)*.72);vignette.addColorStop(0,"rgba(3,8,15,0)");vignette.addColorStop(1,"rgba(3,8,15,.63)");ctx.fillStyle=vignette;ctx.fillRect(0,0,w,h);
+    const vignette=ctx.createRadialGradient(w*.50,h*.52,h*.23,w*.50,h*.52,Math.max(w,h)*.72);vignette.addColorStop(0,"rgba(3,8,15,0)");vignette.addColorStop(1,"rgba(3,8,15,.41)");ctx.fillStyle=vignette;ctx.fillRect(0,0,w,h);
   }
   dispose(){}
 }

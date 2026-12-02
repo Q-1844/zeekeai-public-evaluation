@@ -1,5 +1,5 @@
 import * as THREE from "../vendor/three/three.module.min.js";
-import { makeRainData, rippleData } from "./rain-data.js?v=3";
+import { makeRainData, rippleData } from "./rain-data.js?v=4";
 
 // A camera-facing ribbon uses a real three-dimensional position, not a
 // screen-space line. The fixed instanced buffer is evaluated entirely on GPU.
@@ -27,7 +27,7 @@ void main(){
   vec2 right=vec2(axis.y,-axis.x);
   vec4 mv=mix(a,b,uv.y);
   float depth=max(1.0,-mv.z);
-  float width=max(aFall.w,depth*.0008)*(1.0-.32*uv.y);
+  float width=max(aFall.w,depth*.00105)*(1.0-.32*uv.y);
   mv.xy+=right*position.x*width;
   vUv=uv;vDensity=aAppearance.x;vSeed=aAppearance.y;vDepth=depth;
   vGround=1.0-smoothstep(0.0,1.5,head);
@@ -53,7 +53,7 @@ void main(){
   float scintillation=.76+.24*sin(vSeed*62.0+uTime*3.0+vUv.y*10.0);
   float fade=exp(-vDepth*.018)*smoothstep(1.0,3.6,vDepth);
   float alpha=(core+sheath)*tail*vDensity*fade*uIntensity;
-  alpha*=.8+head*.38+vGround*.3;
+  alpha*=1.1+head*.64+vGround*.4;
   vec3 pigment=mix(uSilver,uHighlight,clamp(head*.50+core*.26+vGround*.2,0.0,1.0));
   gl_FragColor=vec4(pigment*scintillation,clamp(alpha,0.0,.82));
   #include <colorspace_fragment>
@@ -75,7 +75,7 @@ export function createRainVolume(compact) {
   g.setAttribute("aAppearance",new THREE.InstancedBufferAttribute(data.appearance,2));
   g.instanceCount=data.count;
   const material=new THREE.ShaderMaterial({
-    uniforms:{uTime:{value:0},uIntensity:{value:.85},uSilver:{value:new THREE.Color(0x7899b1)},uHighlight:{value:new THREE.Color(0xe1f2ff)}},
+    uniforms:{uTime:{value:0},uIntensity:{value:.85},uSilver:{value:new THREE.Color(0x9bb8ca)},uHighlight:{value:new THREE.Color(0xe8f5ff)}},
     vertexShader:RAIN_VERTEX,fragmentShader:RAIN_FRAGMENT,transparent:true,depthWrite:false,depthTest:true,side:THREE.DoubleSide,blending:THREE.AdditiveBlending
   });
   const mesh=new THREE.Mesh(g,material);mesh.frustumCulled=false;mesh.renderOrder=4;
@@ -112,7 +112,7 @@ void main(){
   float inner=exp(-pow((d-.46)*35.0,2.0))*.35;
   float pin=exp(-d*d*120.0)*max(0.0,1.0-age*5.0);
   float fade=(1.0-age)*(1.0-age)*exp(-vDepth*.022)*uIntensity;
-  gl_FragColor=vec4(.48,.67,.80,(ring+inner+pin)*fade*.32);
+  gl_FragColor=vec4(.48,.67,.80,(ring+inner+pin)*fade*.45);
   if(vAge>=1.0)discard;
   #include <colorspace_fragment>
 }`;

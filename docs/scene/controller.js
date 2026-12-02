@@ -1,6 +1,6 @@
-import { FallbackWorld } from "./fallback-world.js?v=3";
-import { createAtmosphereAudio } from "./audio.js?v=3";
-import { clamp } from "./math.js?v=3";
+import { FallbackWorld } from "./fallback-world.js?v=4";
+import { createAtmosphereAudio } from "./audio.js?v=4";
+import { clamp } from "./math.js?v=4";
 
 const $=id=>document.getElementById(id);
 const root=$("rain-world"),fallbackCanvas=$("rain-fallback"),motionButton=$("scene-motion"),soundButton=$("scene-sound"),focusButton=$("scene-focus"),intensityInput=$("scene-intensity");
@@ -39,10 +39,11 @@ async function init(){
     const editing=Boolean(document.querySelector("dialog[open]"));
     const period=1000/(editing?18:compact?30:world===fallback?30:45);
     if(!last||now-last>=period-1){const delta=last?Math.min(.12,(now-last)/1000):.033;last=now;time+=delta;const ease=1-Math.exp(-delta*3);px+=(tx-px)*ease;py+=(ty-py)*ease;
-      document.documentElement.style.setProperty("--float-x",`${(px*3.4).toFixed(2)}px`);document.documentElement.style.setProperty("--float-y",`${(py*2.6).toFixed(2)}px`);paint(false,delta);}
+      document.documentElement.style.setProperty("--float-x",`${(px*8).toFixed(2)}px`);document.documentElement.style.setProperty("--float-y",`${(py*5.4).toFixed(2)}px`);
+      document.documentElement.style.setProperty("--float-rx",`${(-py*.65).toFixed(2)}deg`);document.documentElement.style.setProperty("--float-ry",`${(px*.85).toFixed(2)}deg`);paint(false,delta);}
     frame=requestAnimationFrame(tick);
   }
-  function reconcile(){if(shouldDraw()){if(!frame){last=0;frame=requestAnimationFrame(tick);}}else{if(frame)cancelAnimationFrame(frame);frame=0;last=0;tx=ty=px=py=0;document.documentElement.style.setProperty("--float-x","0px");document.documentElement.style.setProperty("--float-y","0px");paint(true);}}
+  function reconcile(){if(shouldDraw()){if(!frame){last=0;frame=requestAnimationFrame(tick);}}else{if(frame)cancelAnimationFrame(frame);frame=0;last=0;tx=ty=px=py=0;document.documentElement.style.setProperty("--float-x","0px");document.documentElement.style.setProperty("--float-y","0px");document.documentElement.style.setProperty("--float-rx","0deg");document.documentElement.style.setProperty("--float-ry","0deg");paint(true);}}
   function readCount(id){const text=$(id)?.textContent.trim()||"";return /^\d+$/.test(text)?Number(text):null;}
   function sync(){
     const pending=readCount("count-pending"),running=readCount("count-running"),active=$("active-run");
@@ -76,7 +77,7 @@ async function init(){
   // Keep the initial UI responsive and the fallback visible until the actual
   // GPU renderer has rendered a frame successfully.
   try{
-    const {WebGLWorld}=await import("./webgl-world.js?v=3");
+    const {WebGLWorld}=await import("./webgl-world.js?v=4");
     if(disposed)return;
     webgl=new WebGLWorld(root,compact,()=>{if(!disposed)useFallback();});
     const {w,h}=dimensions();webgl.resize(w,h);webgl.setIntensity(intensity);webgl.render(time,px,py,.033,true);

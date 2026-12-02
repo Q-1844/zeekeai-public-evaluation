@@ -1,4 +1,4 @@
-import { seeded } from "./math.js?v=3";
+import { seeded } from "./math.js?v=4";
 
 /* Fixed-capacity, seeded rain volume. X and Z are world-space metres; time
    is seconds, y falls from the particle's cloud ceiling to the water at y=0.

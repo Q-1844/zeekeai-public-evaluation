@@ -1,4 +1,4 @@
-import { seeded } from "./math.js?v=3";
+import { seeded } from "./math.js?v=4";
 
 /* Local, optional sound. No recordings, microphone access, or network reads.
    A low-amplitude, filtered noise bed is intended as texture, not playback of

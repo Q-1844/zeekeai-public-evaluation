@@ -23,7 +23,8 @@ SYNTHETIC = "github_pat_" + "fixture_" * 8
 class WorkbenchTests(unittest.TestCase):
     def test_editor_library_progress_and_preview_at_desktop_and_mobile_widths(self):
         with tempfile.TemporaryDirectory() as directory, sync_playwright() as playwright:
-            with playwright.chromium.launch(executable_path=browser_executable(), downloads_path=directory) as browser:
+            args = ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] if os.getenv("ZEEKE_REQUIRE_WEBGL") == "1" else []
+            with playwright.chromium.launch(executable_path=browser_executable(), downloads_path=directory, args=args) as browser:
                 for width in (1440, 390):
                     with self.subTest(width=width):
                         self.exercise(browser, width)
@@ -97,11 +98,20 @@ class WorkbenchTests(unittest.TestCase):
         # The atmosphere is locally rendered and linked to the genuine status
         # fixture; theme and camera controls must never initiate evaluation.
         expect(page.locator("#scene-status")).to_contain_text("Gemini · 1/2 轮已确认")
-        expect(page.locator("#rain-world")).to_have_attribute("data-renderer", re.compile("^(webgl|compatibility)$"))
-        page.locator("#scene-intensity").fill("110")
+        require_webgl = os.getenv("ZEEKE_REQUIRE_WEBGL") == "1"
+        expect(page.locator("#rain-world")).to_have_attribute("data-renderer", "webgl" if require_webgl else re.compile("^(webgl|compatibility)$"), timeout=45000)
+        if require_webgl:
+            expect(page.locator("canvas.webgl-rain")).to_be_visible()
+            self.assertTrue(page.locator("canvas.webgl-rain").evaluate("(canvas) => !!canvas.getContext('webgl2')"))
+        page.locator("#scene-intensity").press("End")
         expect(page.locator("#scene-intensity-label")).to_have_text("大雨")
         page.locator("#scene-focus").click()
         expect(page.locator("body")).to_have_class(re.compile("rain-focus"))
+        if require_webgl:
+            first = page.screenshot()
+            second = page.screenshot()
+            self.assertGreater(len(first), 10000)
+            self.assertNotEqual(first, second, "animated rain must render different frames")
         page.locator("#scene-focus").click()
         expect(page.locator("body")).not_to_have_class(re.compile("rain-focus"))
         page.locator('[data-model="deepseek-v4.1-flash"]').click()

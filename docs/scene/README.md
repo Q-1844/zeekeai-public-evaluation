@@ -17,4 +17,4 @@
 
 桌面最多 6,500 个实例，紧凑模式最多 2,350 个，限制像素比和反射贴图大小。编辑时减少帧率，页面不可见时暂停更新，支持系统减少动态效果设置。页面、依赖和声音均在本地完成，无额外 CDN 或服务。
 
-离线逻辑检查：`node tests/test_studio_scene.mjs`。浏览器验收需要 Playwright 的 Chromium（`ZEEKE_OFFLINE_BROWSER_TESTS=1 python -m unittest discover -s tests -v`）。
+离线逻辑检查：`node tests/test_studio_scene.mjs`。浏览器验收需要 Playwright 的 Chromium（`ZEEKE_OFFLINE_BROWSER_TESTS=1 python -m unittest discover -s tests -v`）。设置 `ZEEKE_REQUIRE_WEBGL=1` 时，使用软件 WebGL2 检查真正的渲染路径、动态画面和任务编辑器，全部 GitHub/评测 API 请求使用本地模拟数据。
