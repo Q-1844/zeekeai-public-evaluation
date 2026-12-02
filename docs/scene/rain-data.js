@@ -32,14 +32,14 @@ export function makeRainData(compact = false) {
   return { count, locations, fall, appearance };
 }
 
-export function rippleData(rain, compact = false) {
-  const count = compact ? 165 : 420;
+export function rippleData(rain, compact = false, curtain = false) {
+  const count = curtain ? (compact ? 220 : 580) : (compact ? 165 : 420);
   const locations = new Float32Array(count*3);
   const speeds = new Float32Array(count*2);
   const seeds = new Float32Array(count);
   const random = seeded(27613);
   for (let i=0;i<count;i++) {
-    const index=Math.floor(rain.count*(.43+.57*random()));
+    const index=Math.floor(rain.count*(curtain ? random() : .43+.57*random()));
     locations.set(rain.locations.subarray(index*3,index*3+3),i*3);
     speeds.set([rain.fall[index*4+1],.5+random()*.6],i*2);
     seeds[i]=rain.appearance[index*2+1];

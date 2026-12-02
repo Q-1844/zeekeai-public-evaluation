@@ -537,8 +537,7 @@ async function refresh() {
 
 function updateSelection() {
   $("preset-link").textContent = selected.size ? `编排 ${selected.size} 个模型` : "开始编排";
-  $("model-count").textContent = selected.size ? `已选 ${selected.size} 项` : "可多选";
-  $("model-note").textContent = selected.size ? "选好的模型会带入任务表单。" : "填写任务时也可以选择。";
+  $("model-count").textContent = selected.size ? `已选 ${selected.size} 项` : "";
 }
 
 function markNavigation() {

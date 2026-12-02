@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { makeRainData, rippleData } from "../docs/scene/rain-data.js";
-import { makeCurtainData, heartRunoff, heartTurn } from "../docs/scene/curtain-data.js";
+import { makeCurtainData, heartLight } from "../docs/scene/curtain-data.js";
 import { createCurtainHaze, createCurtainSpray } from "../docs/scene/curtain-light.js";
 import { createRainVolume, createRipples } from "../docs/scene/rain-volume.js";
 import { createWater } from "../docs/scene/water.js";
@@ -28,19 +28,19 @@ for (const compact of [false,true]) {
   const curtain=createRainVolume(compact,true);
   assert.deepEqual(curtain.data,makeCurtainData(compact));
   assert(curtain.data.count>rain.count);
-  const runoff=heartRunoff(curtain.data,compact);
-  const curtainImpact=createRipples(runoff.impacts,compact,true);
+  const curtainImpact=createRipples(curtain.data,compact,true);
   const haze=createCurtainHaze(), spray=createCurtainSpray(curtainImpact.data);
-  assert.equal(curtainImpact.material.uniforms.uCurtain.value,1);
+  assert.equal(curtainImpact.mesh.geometry.instanceCount,compact?220:580);
   assert(spray.mesh.geometry.getAttribute("aFall").count > curtainImpact.mesh.geometry.instanceCount);
-  assert(curtain.data.locations.filter((_,i)=>i%3===1).every(z=>Math.abs(z)<=4));
-  assert(curtain.data.floor.every((low,index)=>low>0&&low<curtain.data.fall[index*4]));
-  assert(runoff.rain.window.every(share=>share>0&&share<1));
-  for(let index=0;index<runoff.rain.count;index++){
-    const expected=runoff.rain.locations[index*3+2]-runoff.rain.window[index];
-    assert(Math.abs(expected-runoff.impacts.locations[index*3+2])<1e-6);
+  assert(curtain.data.locations.filter((_,i)=>i%3===1).every(z=>Math.abs(z)<=3.25));
+  assert(curtain.data.fall.filter((_,i)=>i%4===0).every(roof=>roof>14));
+  const impactX=curtainImpact.data.locations.filter((_,i)=>i%3===0);
+  assert(impactX.some(x=>x<-6)&&impactX.some(x=>x>6));
+  assert(heartLight(0,7,0)>.80&&heartLight(-4,10,0)>.80&&heartLight(4,10,0)>.80);
+  assert(heartLight(0,10.9,0)<.15&&heartLight(7.8,8,0)<.15);
+  for(const x of [-6,-4,-2,0,2,4,6]){
+    assert(heartLight(x,2,0)>.12&&heartLight(x,2,0)<.25);
   }
-  assert(Math.abs(heartTurn*38-2*Math.PI)<1e-8);
   for(const part of [curtain,curtainImpact,haze,spray])part.dispose();
 
   const water=createWater(compact);
@@ -75,11 +75,13 @@ for(const [w,h,compact] of [[1440,850,false],[390,844,true]]){
   renderer.resize(w,h);
   assert.equal(canvas.width,Math.round(w*(compact?1:1.25)));
   for(const t of [0,1.25,2.5,3.75,5])renderer.render(t,.3,-.2);
-  renderer.setMode("wide");renderer.render(1.25);
-  renderer.setMode("mixed");renderer.render(1.25);
-  renderer.setMode("curtain");renderer.render(1.25);
-  renderer.setIntensity(4);assert.equal(renderer.intensity,1.2);
-  renderer.setIntensity(0);assert.equal(renderer.intensity,.22);
+  renderer.setIntensity("wide",4);assert.equal(renderer.intensity.wide,1.2);
+  renderer.setIntensity("heart",0);assert.equal(renderer.intensity.heart,0);
+  renderer.render(1.25);
+  renderer.setIntensity("wide",0);
+  renderer.setIntensity("heart",.8);
+  assert.deepEqual(renderer.intensity,{heart:.8,wide:0});
+  renderer.render(1.25);
 }
 assert(draws>100&&lines>100);
 console.log("Continuous world geometry, GPU instances, planar reflector, mobile limits and compatibility renderer passed.");

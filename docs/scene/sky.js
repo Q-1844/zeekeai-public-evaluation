@@ -37,13 +37,13 @@ export function createSky(){
 
 export function createMist(){
   const geometry=new THREE.PlaneGeometry(74,4.6),material=new THREE.ShaderMaterial({
-    uniforms:{uTime:{value:0}},
+    uniforms:{uTime:{value:0},uIntensity:{value:.59}},
     vertexShader:`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
-    fragmentShader:`uniform float uTime;varying vec2 vUv;
+    fragmentShader:`uniform float uTime;uniform float uIntensity;varying vec2 vUv;
       void main(){float shape=exp(-pow((vUv.y-.26)*4.2,2.0))*smoothstep(.0,.23,vUv.y)*(1.0-smoothstep(.63,1.0,vUv.y));
         float side=sin(vUv.x*3.14159265);float drift=.72+.16*sin(vUv.x*27.0+uTime*.08)+.10*cos(vUv.x*63.0-uTime*.11);
         float pools=exp(-pow((vUv.x-.59)*6.1,2.0))+.35*exp(-pow((vUv.x-.28)*11.0,2.0));
-        gl_FragColor=vec4(.30,.34,.38,shape*side*drift*pools*.080);
+        gl_FragColor=vec4(.30,.34,.38,shape*side*drift*pools*.062*uIntensity);
         #include <colorspace_fragment>
       }`,transparent:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending
   });

@@ -1,16 +1,17 @@
 import * as THREE from "../vendor/three/three.module.min.js";
-import { createRainVolume, createRipples } from "./rain-volume.js?v=7";
-import { createWater } from "./water.js?v=7";
-import { createSky, createMist } from "./sky.js?v=7";
-import { createCurtainHaze, createCurtainSpray } from "./curtain-light.js?v=7";
-import { heartPosition, heartRunoff, heartTurn } from "./curtain-data.js?v=7";
-import { WetGlass } from "./wet-glass.js?v=7";
+import { createRainVolume, createRipples } from "./rain-volume.js?v=8";
+import { createWater } from "./water.js?v=8";
+import { createSky, createMist } from "./sky.js?v=8";
+import { createCurtainHaze, createCurtainSpray } from "./curtain-light.js?v=8";
+import { heartPosition } from "./curtain-data.js?v=8";
+import { WetGlass } from "./wet-glass.js?v=8";
+import { PanelOptics } from "./panel-optics.js?v=8";
 import { clamp } from "./math.js?v=5";
 
 export class WebGLWorld {
   constructor(root, compact, onLost) {
     this.compact = compact;
-    this.intensity = .85;
+    this.intensity = { heart: 1.08, wide: .59 };
     this.renderScale = 1;
 
     this.renderer = new THREE.WebGLRenderer({
@@ -33,7 +34,13 @@ export class WebGLWorld {
     this.water = createWater(compact, halfFloat);
     this.glass = new WetGlass(compact, halfFloat);
     this.sky = createSky();
-    this.scene.add(this.sky.mesh, this.water.mesh);
+    this.optics = new PanelOptics(this.glass.target.texture);
+    this.glass.scene.add(this.optics.mesh);
+    this.wide = this.makeWide();
+    this.heart = this.makeHeart();
+    this.scene.add(this.sky.mesh, this.water.mesh, this.wide.group, this.heart.group);
+    this.sky.material.uniforms.uCurtain.value = .80;
+    this.glass.material.uniforms.uLight.value = .72;
 
     this.renderer.domElement.addEventListener("webglcontextlost", event => {
       event.preventDefault();
@@ -53,45 +60,19 @@ export class WebGLWorld {
 
   makeHeart() {
     const rain = createRainVolume(this.compact, true);
-    const runoff = heartRunoff(rain.data, this.compact);
-    const falling = createRainVolume(this.compact, true, runoff.rain);
-    const ripples = createRipples(runoff.impacts, this.compact, true);
-    ripples.material.uniforms.uSpin.value = heartTurn;
+    const ripples = createRipples(rain.data, this.compact, true);
     const spray = createCurtainSpray(ripples.data);
     const haze = createCurtainHaze();
+    const volume = new THREE.Group();
+    volume.position.set(heartPosition[0], 0, heartPosition[1]);
+    volume.add(rain.mesh, ripples.mesh, spray.mesh);
     const group = new THREE.Group();
-    const turning = new THREE.Group();
-    turning.position.set(heartPosition[0], 0, heartPosition[1]);
-    turning.add(rain.mesh, falling.mesh, ripples.mesh, spray.mesh);
-    group.add(turning, haze.mesh);
-    return { group, turning, parts: [rain, falling, ripples, spray, haze] };
-  }
-
-  setMode(mode) {
-    if (mode === this.mode) return;
-    const heartVisible = mode !== "wide";
-    const wideVisible = mode !== "curtain";
-    if (heartVisible && !this.heart) {
-      this.heart = this.makeHeart();
-      this.scene.add(this.heart.group);
-    }
-    if (wideVisible && !this.wide) {
-      this.wide = this.makeWide();
-      this.scene.add(this.wide.group);
-    }
-    if (this.heart) this.heart.group.visible = heartVisible;
-    if (this.wide) {
-      this.wide.group.visible = wideVisible;
-      this.wide.rain.material.uniforms.uIntensityScale.value = mode === "mixed" ? .45 : 1;
-    }
-    this.mode = mode;
-    const atmosphere = mode === "mixed" ? .64 : Number(heartVisible);
-    this.sky.material.uniforms.uCurtain.value = atmosphere;
-    this.water.material.uniforms.uCurtain.value = atmosphere;
-    this.glass.material.uniforms.uLight.value = mode === "wide" ? .87 : .72;
+    group.add(volume, haze.mesh);
+    return { group, parts: [rain, ripples, spray, haze] };
   }
 
   resize(width, height) {
+    this.viewport = { width, height };
     this.camera.aspect = width / Math.max(1, height);
     const portrait = width / height < 1;
     this.camera.fov = portrait ? 54 : 42;
@@ -112,23 +93,28 @@ export class WebGLWorld {
     return true;
   }
 
-  setIntensity(value) {
-    this.intensity = clamp(value, .22, 1.2);
+  setIntensity(layer, value) {
+    const strength = clamp(value, 0, 1.2);
+    this.intensity[layer] = strength;
+    this[layer].group.visible = strength > 0;
   }
 
   render(time, delta = .033, instant = false) {
-    this.water.material.uniforms.uTime.value = time;
-    this.water.material.uniforms.uIntensity.value = this.intensity;
-    if (this.heart?.group.visible) this.heart.turning.rotation.y = time * heartTurn + .14;
-    for (const weather of [this.wide, this.heart]) {
-      if (!weather?.group.visible) continue;
-      for (const part of weather.parts) {
+    const water = this.water.material.uniforms;
+    water.uTime.value = time;
+    water.uIntensity.value = this.intensity.wide;
+    water.uHeart.value = this.intensity.heart;
+    for (const layer of ["wide", "heart"]) {
+      const { group, parts } = this[layer];
+      if (!group.visible) continue;
+      for (const part of parts) {
         const { uTime, uIntensity } = part.material.uniforms;
         uTime.value = time;
-        if (uIntensity) uIntensity.value = this.intensity;
+        if (uIntensity) uIntensity.value = this.intensity[layer];
       }
     }
-    this.glass.render(this.renderer, this.scene, this.camera, instant ? 0 : delta, this.intensity);
+    this.optics.update(this.viewport, this.glass.target);
+    this.glass.render(this.renderer, this.scene, this.camera, instant ? 0 : delta, 1.04);
   }
 
   dispose() {
@@ -138,6 +124,7 @@ export class WebGLWorld {
     }
     this.water.dispose();
     this.sky.dispose();
+    this.optics.dispose();
     this.glass.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();

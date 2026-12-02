@@ -1,97 +1,69 @@
-import { seeded, TAU } from "./math.js?v=4";
+import { seeded } from "./math.js?v=4";
 
 export const heartPosition = [1.05, -15.8];
-export const heartTurn = TAU / 38;
-
-// Cross sections of the heart curve define where rain can enter and leave
-// each column. Shrinking the cross sections toward either face gives depth.
-const outline = Array.from({ length: 512 }, (_, index) => {
-  const angle = index / 512 * TAU;
-  const x = Math.sin(angle) ** 3;
-  const y = 13 * Math.cos(angle) - 5 * Math.cos(2 * angle)
-    - 2 * Math.cos(3 * angle) - Math.cos(4 * angle);
-  return [x, y];
-});
-
-function verticalSpan(x) {
-  let low = Infinity;
-  let high = -Infinity;
-  for (let index = 0; index < outline.length; index++) {
-    const [x0, y0] = outline[index];
-    const [x1, y1] = outline[(index + 1) % outline.length];
-    if ((x0 > x) === (x1 > x)) continue;
-    const y = y0 + (y1 - y0) * (x - x0) / (x1 - x0);
-    low = Math.min(low, y);
-    high = Math.max(high, y);
-  }
-  return [low, high];
-}
-
-const spans = Array.from({ length: 257 }, (_, index) => verticalSpan((index - 128) / 128 * .996));
+const width = 6.15;
+const height = 3.70;
+const center = 7.65;
 
 export function makeCurtainData(compact = false) {
   const random = seeded(811038);
-  const count = compact ? 6600 : 14800;
+  const count = compact ? 7600 : 16600;
   const locations = new Float32Array(count * 3);
   const fall = new Float32Array(count * 4);
   const appearance = new Float32Array(count * 2);
-  const floor = new Float32Array(count);
 
   for (let index = 0; index < count; index++) {
-    const across = Math.round(random() * 256);
-    const x = (across - 128) / 128;
-    const [lo, hi] = spans[across];
-    const z = (random() - .5) * 2;
-    const profile = Math.sqrt(1 - z * z * .9);
-    const leafLight = .73 + .27 * Math.sin(x * 29 + z * 6) ** 2;
-    const bottom = 7.5 + lo * .355 * profile;
-    const top = 7.5 + hi * .355 * profile;
-    const height = top - bottom;
-    const cycle = (3.6 + random() * 3.7) / height;
-    const trail = Math.min(height * .64, .20 + Math.pow(random(), .9) * 1.83);
-
-    locations.set([x * profile * 7.15 + (random() - .5) * .045, z * 4.0, random()], index * 3);
-    fall.set([top, cycle, trail, .018 + random() * .015], index * 4);
-    appearance.set([(.32 + Math.pow(random(), 1.9) * .90) * leafLight, random()], index * 2);
-    floor[index] = bottom;
+    const x = (random() * 2 - 1) * 8.5;
+    const z = (random() + random() - 1) * 3.25;
+    const roof = 14.5 + random() * 4.6;
+    const speed = 5.9 + random() * 5.3;
+    const trail = .37 + random() ** 1.3 * 1.26;
+    locations.set([x, z, random()], index * 3);
+    fall.set([roof, speed / roof, trail, .017 + random() * .017], index * 4);
+    appearance.set([.41 + random() ** 1.4 * .96, random()], index * 2);
   }
-  return { count, locations, fall, appearance, floor };
+  return { count, locations, fall, appearance };
 }
 
-export function heartRunoff(heart, compact) {
-  const random = seeded(781561);
-  const count = compact ? 240 : 560;
-  const locations = new Float32Array(count * 3);
-  const fall = new Float32Array(count * 4);
-  const appearance = new Float32Array(count * 2);
-  const window = new Float32Array(count);
-  const impactLocations = new Float32Array(count * 3);
-  const candidates = Array.from(heart.floor.keys()).filter(index => heart.floor[index] < 4.35
-    && heart.floor[index] * heart.fall[index * 4 + 1] < 5.35);
-
-  for (let index = 0; index < count; index++) {
-    const source = candidates[Math.floor(random() * candidates.length)];
-    const from = source * 3;
-    const target = index * 3;
-    const bottom = heart.floor[source];
-    const rate = heart.fall[source * 4 + 1];
-    const phase = heart.locations[from + 2];
-    const duration = bottom / (5.8 + random() * 3.5);
-    const share = duration * rate;
-    locations.set(heart.locations.subarray(from, from + 3), target);
-    impactLocations.set([locations[target], locations[target + 1], phase - share], target);
-    fall.set([bottom, rate, .27 + random() * .50, .012 + random() * .012], index * 4);
-    appearance.set([.24 + random() * .29, heart.appearance[source * 2 + 1]], index * 2);
-    window[index] = share;
-  }
-
-  const rain = { count, locations, fall, appearance, window };
-  return { rain, impacts: { ...rain, locations: impactLocations } };
+// A fixed gobo lights part of a continuous rain volume. Local x/y are
+// projected onto the light's aperture. Drops keep falling below the aperture.
+export function heartLight(x, y, z) {
+  const depth = 1 + z * .025;
+  const u = x / (width * depth);
+  const vertical = (y - center + z * .045) / (height * depth);
+  const notch = Math.min(1, Math.max(0, (vertical - .42) / .57));
+  const v = vertical + .43 * Math.exp(-((u / .27) ** 2)) * notch * notch * (3 - 2 * notch);
+  const a = u * u + v * v - 1;
+  const shape = a ** 3 - u * u * v ** 3;
+  const gradient = Math.hypot(6 * u * a * a - 2 * u * v ** 3, 6 * v * a * a - 3 * u * u * v * v);
+  const edge = Math.min(1, Math.max(0, (shape / Math.max(.12, gradient) + .062) / .11));
+  const pool = Math.exp(-((x / (6.6 + Math.max(0, 5.3 - y) * .22)) ** 4));
+  const spill = pool * Math.exp(-((z / 2.65) ** 2)) * (1 - Math.min(1, Math.max(0, (y - 4.2) / 3.4)));
+  return .026 + (1 - edge * edge * (3 - 2 * edge)) * .93 + spill * .15;
 }
+
+export const HEART_LIGHT = /* glsl */ `
+  float heartLight(vec3 point) {
+    float depth = 1.0 + point.z * .025;
+    vec2 uv = vec2(point.x / ${width}, (point.y - ${center} + point.z * .045) / ${height}) / depth;
+    float notch = exp(-uv.x * uv.x / (.27 * .27)) * smoothstep(.42, .99, uv.y);
+    uv.y += .43 * notch;
+    float a = dot(uv, uv) - 1.0;
+    float v3 = uv.y * uv.y * uv.y;
+    float shape = a * a * a - uv.x * uv.x * v3;
+    vec2 gradient = 6.0 * uv * a * a
+      - vec2(2.0 * uv.x * v3, 3.0 * uv.x * uv.x * uv.y * uv.y);
+    float aperture = 1.0 - smoothstep(-.062, .048, shape / max(.12, length(gradient)));
+    float pool = exp(-pow(abs(point.x) / (6.6 + max(0.0, 5.3 - point.y) * .22), 4.0));
+    float spill = pool * exp(-point.z * point.z / (2.65 * 2.65))
+      * (1.0 - clamp((point.y - 4.2) / 3.4, 0.0, 1.0));
+    return .026 + aperture * .93 + spill * .15;
+  }
+`;
 
 export const CURTAIN_CONTACT = /* glsl */ `
   float curtainContact(vec2 point) {
-    vec2 fromHeart = (point - vec2(${heartPosition[0]}, ${heartPosition[1]})) / vec2(4.0, 2.35);
-    return exp(-dot(fromHeart, fromHeart));
+    vec2 p = (point - vec2(${heartPosition[0]}, ${heartPosition[1]})) / vec2(6.7, 2.5);
+    return exp(-pow(abs(p.x), 4.0) - p.y * p.y);
   }
 `;

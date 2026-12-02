@@ -1,14 +1,14 @@
 import * as THREE from "../vendor/three/three.module.min.js";
 import { Reflector } from "../vendor/three/Reflector.js";
-import { SKY_LIGHT } from "./sky.js?v=7";
-import { CURTAIN_CONTACT } from "./curtain-data.js?v=7";
+import { SKY_LIGHT } from "./sky.js?v=8";
+import { CURTAIN_CONTACT } from "./curtain-data.js?v=8";
 
 /* The licensed upstream planar Reflector renders the actual scene from a
    mirrored camera. This material adds original, low-amplitude water motion
    instead of stretching an image or faking a reflection with a CSS gradient. */
 const WATER_SHADER={
   name:"ZeekeRainWater",
-  uniforms:{color:{value:null},tDiffuse:{value:null},textureMatrix:{value:null},uTime:{value:0},uIntensity:{value:.85},uCurtain:{value:0}},
+  uniforms:{color:{value:null},tDiffuse:{value:null},textureMatrix:{value:null},uTime:{value:0},uIntensity:{value:.85},uHeart:{value:0}},
   vertexShader:/* glsl */`
     uniform mat4 textureMatrix;
     varying vec4 vReflection;
@@ -24,7 +24,7 @@ const WATER_SHADER={
     uniform vec3 color;
     uniform float uTime;
     uniform float uIntensity;
-    uniform float uCurtain;
+    uniform float uHeart;
     varying vec4 vReflection;
     varying vec3 vWorld;
     ${SKY_LIGHT}
@@ -37,8 +37,8 @@ const WATER_SHADER={
       float c=sin(p.x*3.15+p.y*4.04+uTime*2.51);
       vec2 d=vec2(a*.65+b*.28,b*.63+c*.16);
       float nearFade=clamp(1.0/(.2+length(cameraPosition-vWorld)*.08),0.0,1.0);
-      vec2 proj=vReflection.xy/max(.001,vReflection.w)+d*mix(.0065,.0028,uCurtain)*nearFade*uIntensity;
-      vec2 spread=vec2(.0012,.0020)*(.4+nearFade);
+      vec2 proj=vReflection.xy/max(.001,vReflection.w)+d*(.0012+.0026*uIntensity+.001*uHeart)*nearFade;
+      vec2 spread=vec2(.0021,.0030)*(.4+nearFade);
       vec3 mirror=texture2D(tDiffuse,clamp(proj,vec2(.002),vec2(.998))).rgb*.58;
       mirror+=texture2D(tDiffuse,clamp(proj+spread,vec2(.002),vec2(.998))).rgb*.21;
       mirror+=texture2D(tDiffuse,clamp(proj-spread,vec2(.002),vec2(.998))).rgb*.21;
@@ -56,16 +56,15 @@ const WATER_SHADER={
       base+=vec3(.19,.30,.37)*glint*moonPath*.11*uIntensity;
       // Blend the grazing angles into the same sky used above the water.
       // The planar camera clips at the interface, so its edge can be empty.
-      if(uCurtain>.0){
-        float pools=curtainContact(vec2(p.x+.08*nearFade*d.x,p.y-.07));
-        float moving=pow(max(0.0,.55+.25*a+.14*b+.10*c),2.0);
-        vec3 graphite=vec3(.0018,.0022,.0028);
-        vec3 wet=vec3(.080,.091,.104)*pools*(.48+moving*.52)*uIntensity;
-        vec3 spark=vec3(.15,.18,.22)*glint*pools*.19*uIntensity;
-        vec3 heartWater=graphite+wet+spark+mirror*(.024+.35*pools*pools);
-        base=mix(base,heartWater,uCurtain);
-      }
-      vec3 incidentSky=skyRadiance(vec3(-view.x,view.y,-view.z),uCurtain);
+      float pools=curtainContact(vec2(p.x+.13*nearFade*d.x,p.y-.07));
+      float moving=pow(max(0.0,.55+.25*a+.14*b+.10*c),2.0);
+      vec3 wet=vec3(.034,.039,.046)*pools*(.30+moving*.70)*uHeart;
+      vec3 spark=vec3(.15,.18,.22)*glint*pools*.14*uHeart;
+      // The surface catches the entire spill of the beam, with its footprint
+      // strongest where the continuous rain hits the water.
+      float nearFootprint=exp(-max(0.0,p.y+14.6)*.18);
+      base=mix(deep*.46,base*.47,nearFootprint)+wet+spark+mirror*.17*pools;
+      vec3 incidentSky=skyRadiance(vec3(-view.x,view.y,-view.z),.80);
       base=mix(incidentSky,base,smoothstep(.034,.155,view.y));
       gl_FragColor=vec4(base,1.0);
       #include <colorspace_fragment>

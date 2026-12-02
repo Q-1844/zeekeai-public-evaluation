@@ -1,11 +1,11 @@
 import * as THREE from "../vendor/three/three.module.min.js";
-import { heartPosition, heartTurn } from "./curtain-data.js?v=7";
+import { heartPosition } from "./curtain-data.js?v=8";
 import { seeded, TAU } from "./math.js?v=4";
 
 export function createCurtainHaze() {
   const geometry = new THREE.PlaneGeometry(18, 2.05);
   const material = new THREE.ShaderMaterial({
-    uniforms: { uTime: {value: 0} },
+    uniforms: { uTime: {value: 0}, uIntensity: {value: .85} },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
       void main() {
@@ -15,14 +15,15 @@ export function createCurtainHaze() {
     `,
     fragmentShader: /* glsl */ `
       uniform float uTime;
+      uniform float uIntensity;
       varying vec2 vUv;
       void main() {
-        float horizontal = exp(-pow((vUv.x - .5) * 5.6, 2.0));
+        float horizontal = exp(-pow(abs(vUv.x - .5) * 2.95, 4.0));
         float height = vUv.y * 2.05;
         float draft = sin(vUv.x * 41.0 - uTime * .32) * .14;
         float veil = exp(-height * (4.3 + draft));
         float alpha = horizontal * veil * smoothstep(0.0, .06, height)
-          * (1.0 - smoothstep(.63, 1.0, vUv.y)) * .18;
+          * (1.0 - smoothstep(.63, 1.0, vUv.y)) * .125 * uIntensity;
         gl_FragColor = vec4(.36, .39, .43, alpha);
         #include <colorspace_fragment>
       }
@@ -59,12 +60,11 @@ export function createCurtainSpray({ count, locations, speeds, seeds }) {
   geometry.setAttribute("aFall", new THREE.BufferAttribute(falls, 4));
   geometry.setAttribute("aArc", new THREE.BufferAttribute(arcs, 4));
   const material = new THREE.ShaderMaterial({
-    uniforms: { uTime: {value: 0}, uIntensity: {value: .85}, uSpin: {value: heartTurn} },
+    uniforms: { uTime: {value: 0}, uIntensity: {value: .85} },
     vertexShader: /* glsl */ `
       attribute vec4 aFall;
       attribute vec4 aArc;
       uniform float uTime;
-      uniform float uSpin;
       varying float vAlpha;
       void main() {
         float age = fract(aFall.z + uTime * aFall.w) / aFall.w;
@@ -76,11 +76,11 @@ export function createCurtainSpray({ count, locations, speeds, seeds }) {
           gl_PointSize = 1.0;
           return;
         }
-        float turn = -age * uSpin;
-        vec2 impact = vec2(impactX*cos(turn)+aFall.y*sin(turn),-impactX*sin(turn)+aFall.y*cos(turn));
+        vec2 impact = vec2(impactX, aFall.y);
         vec3 point = vec3(impact.x + aArc.x * age, height + .012, impact.y + aArc.y * age);
         vec4 projected = modelViewMatrix * vec4(point, 1.0);
-        vAlpha = (1.0 - clamp(age * 2.8, 0.0, 1.0)) * exp(projected.z * .014);
+        float spill = exp(-pow(abs(aFall.x) / 7.4, 4.0) - aFall.y * aFall.y / (2.8 * 2.8));
+        vAlpha = spill * (1.0 - clamp(age * 2.8, 0.0, 1.0)) * exp(projected.z * .014);
         gl_Position = projectionMatrix * projected;
         gl_PointSize = clamp(57.0 / max(1.0, -projected.z), 1.0, 2.4);
       }
