@@ -1,4 +1,4 @@
-import { createResultViewer } from "./result-detail.js?v=1";
+import { createResultViewer } from "./result-detail.js?v=2";
 
 const REPOSITORY = "Q-1844/zeekeai-public-evaluation";
 const GITHUB = `https://github.com/${REPOSITORY}`;
@@ -376,7 +376,7 @@ function resultRow(release) {
       if (ext === "json" && conversationTasks.length) {
         const details = node("button", "查看对话", "result-detail-link");
         details.type = "button";
-        details.addEventListener("click", () => void resultViewer.open(tag, asset));
+        details.addEventListener("click", () => void resultViewer.open(tag, asset, details));
         buttons.append(details);
       }
       const download = link(label, asset.browser_download_url);

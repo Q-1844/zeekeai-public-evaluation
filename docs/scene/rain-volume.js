@@ -13,6 +13,7 @@ varying float vDensity;
 varying float vDepth;
 varying float vSeed;
 varying float vGround;
+varying float vLight;
 void main(){
   float phase=fract(aLocation.z+uTime*aFall.y);
   float head=aFall.x*(1.0-phase);
@@ -31,6 +32,10 @@ void main(){
   mv.xy+=right*position.x*width;
   vUv=uv;vDensity=aAppearance.x;vSeed=aAppearance.y;vDepth=depth;
   vGround=1.0-smoothstep(0.0,1.5,head);
+  vec3 world=mix(p0,p1,uv.y);
+  float key=exp(-pow((world.x-4.7-world.z*.14)/8.7,2.0));
+  float side=exp(-pow((world.x+15.0+world.z*.12)/6.2,2.0));
+  vLight=(.41+.87*key+.20*side)*(.61+.39*exp(-world.y*.22));
   gl_Position=projectionMatrix*mv;
 }
 `;
@@ -44,6 +49,7 @@ varying float vDensity;
 varying float vDepth;
 varying float vSeed;
 varying float vGround;
+varying float vLight;
 void main(){
   float lateral=abs(vUv.x*2.0-1.0);
   float core=pow(max(0.0,1.0-lateral),2.4);
@@ -53,7 +59,7 @@ void main(){
   float scintillation=.76+.24*sin(vSeed*62.0+uTime*3.0+vUv.y*10.0);
   float fade=exp(-vDepth*.018)*smoothstep(1.0,3.6,vDepth);
   float alpha=(core+sheath)*tail*vDensity*fade*uIntensity;
-  alpha*=1.1+head*.64+vGround*.4;
+  alpha*=(.92+head*.72+vGround*.61)*vLight;
   vec3 pigment=mix(uSilver,uHighlight,clamp(head*.50+core*.26+vGround*.2,0.0,1.0));
   gl_FragColor=vec4(pigment*scintillation,clamp(alpha,0.0,.82));
   #include <colorspace_fragment>
@@ -86,15 +92,19 @@ const RIPPLE_VERTEX = /* glsl */ `
 uniform float uTime;
 attribute vec3 aLocation;
 attribute vec2 aSpeed;
+attribute float aImpactSeed;
 varying vec2 vUv;
 varying float vAge;
 varying float vDepth;
 varying float vScale;
 void main(){
   float phase=fract(aLocation.z+uTime*aSpeed.x);
-  vAge=phase/.34;
-  float radius=(.12+.92*min(vAge,1.0))*aSpeed.y;
-  vec3 point=vec3(aLocation.x+(uv.x-.5)*radius*2.0,.016,aLocation.y+(uv.y-.5)*radius*2.0);
+  float since=phase/aSpeed.x;
+  vAge=since/1.28;
+  float radius=(.10+1.26*min(vAge,1.0))*aSpeed.y;
+  float impactTime=uTime-since;
+  float impactX=aLocation.x+.075*sin(aImpactSeed*18.0+impactTime*.8);
+  vec3 point=vec3(impactX+(uv.x-.5)*radius*2.0,.019,aLocation.y+(uv.y-.5)*radius*2.0);
   vec4 mv=modelViewMatrix*vec4(point,1.0);
   vUv=uv;vDepth=max(0.0,-mv.z);vScale=aSpeed.y;
   gl_Position=projectionMatrix*mv;
@@ -109,17 +119,18 @@ void main(){
   float d=length((vUv-.5)*2.0);
   float age=clamp(vAge,0.0,1.0);
   float ring=exp(-pow((d-.78)*28.0,2.0));
-  float inner=exp(-pow((d-.46)*35.0,2.0))*.35;
+  float inner=exp(-pow((d-.48)*30.0,2.0))*smoothstep(.05,.3,age)*.53;
   float pin=exp(-d*d*120.0)*max(0.0,1.0-age*5.0);
-  float fade=(1.0-age)*(1.0-age)*exp(-vDepth*.022)*uIntensity;
-  gl_FragColor=vec4(.48,.67,.80,(ring+inner+pin)*fade*.45);
+  float fade=pow(1.0-age,1.55)*exp(-vDepth*.020)*uIntensity;
+  gl_FragColor=vec4(.48,.67,.80,(ring+inner+pin)*fade*.60);
   if(vAge>=1.0)discard;
   #include <colorspace_fragment>
 }`;
 export function createRipples(rain,compact){
   const data=rippleData(rain,compact),g=quad();
   g.setAttribute("aLocation",new THREE.InstancedBufferAttribute(data.locations,3));
-  g.setAttribute("aSpeed",new THREE.InstancedBufferAttribute(data.speeds,2));g.instanceCount=data.count;
+  g.setAttribute("aSpeed",new THREE.InstancedBufferAttribute(data.speeds,2));
+  g.setAttribute("aImpactSeed",new THREE.InstancedBufferAttribute(data.seeds,1));g.instanceCount=data.count;
   const material=new THREE.ShaderMaterial({uniforms:{uTime:{value:0},uIntensity:{value:.85}},vertexShader:RIPPLE_VERTEX,fragmentShader:RIPPLE_FRAGMENT,transparent:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending});
   const mesh=new THREE.Mesh(g,material);mesh.frustumCulled=false;mesh.renderOrder=3;
   return {mesh,material,dispose(){g.dispose();material.dispose();}};

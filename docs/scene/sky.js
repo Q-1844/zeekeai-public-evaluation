@@ -1,22 +1,30 @@
 import * as THREE from "../vendor/three/three.module.min.js";
 
-/* One continuous, dark blue-silver environment, with a soft distant light
-   rather than five artificial data columns. */
+// Use the same analytic sky for the visible sky and for the far water.
+export const SKY_LIGHT = /* glsl */ `
+  vec3 skyRadiance(vec3 d) {
+    float horizon=exp(-abs(d.y+.025)*9.5);
+    float front=clamp(-d.z,.05,1.0);
+    float broad=exp(-pow((d.x-.20)*3.3,2.0))*horizon*front;
+    float axis=exp(-pow((d.x-.28)*9.0,2.0)-pow((d.y-.015)*10.0,2.0))*front;
+    float farLamp=exp(-pow((d.x+.54)*8.0,2.0)-pow((d.y-.008)*14.0,2.0))*front;
+    vec3 sky=vec3(.0018,.0038,.0078)+horizon*vec3(.003,.006,.010);
+    sky+=broad*vec3(.020,.039,.058)+axis*vec3(.021,.035,.048);
+    sky+=farLamp*vec3(.017,.014,.010);
+    float upperFade=1.0-smoothstep(.15,1.0,abs(d.y));
+    return sky*(.76+.24*upperFade);
+  }
+`;
+
 export function createSky(){
   const geometry=new THREE.SphereGeometry(98,36,24);
   const material=new THREE.ShaderMaterial({
-    vertexShader:`varying vec3 vDirection; void main(){vDirection=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
+    vertexShader:`varying vec3 vWorld; void main(){vWorld=(modelMatrix*vec4(position,1.0)).xyz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
     fragmentShader:`
-      varying vec3 vDirection;
+      varying vec3 vWorld;
+      ${SKY_LIGHT}
       void main(){
-        vec3 d=normalize(vDirection);
-        float horizon=exp(-abs(d.y+.035)*8.5);
-        float broad=exp(-pow((d.x+.11)*2.8,2.0))*horizon*clamp(.7-d.z*.3,0.0,1.0);
-        vec3 sky=vec3(.004,.009,.018)+horizon*vec3(.012,.024,.041);
-        sky+=broad*vec3(.024,.044,.063);
-        float dim=1.0-smoothstep(.15,1.0,abs(d.y));
-        sky*=.76+.24*dim;
-        gl_FragColor=vec4(sky,1.0);
+        gl_FragColor=vec4(skyRadiance(normalize(vWorld-cameraPosition)),1.0);
         #include <colorspace_fragment>
       }`,side:THREE.BackSide,depthWrite:false,depthTest:false
   });
@@ -29,9 +37,10 @@ export function createMist(){
     uniforms:{uTime:{value:0}},
     vertexShader:`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
     fragmentShader:`uniform float uTime;varying vec2 vUv;
-      void main(){float shape=exp(-pow((vUv.y-.12)*4.2,2.0));
+      void main(){float shape=exp(-pow((vUv.y-.26)*4.2,2.0))*smoothstep(.0,.23,vUv.y)*(1.0-smoothstep(.63,1.0,vUv.y));
         float side=sin(vUv.x*3.14159265);float drift=.72+.16*sin(vUv.x*27.0+uTime*.08)+.10*cos(vUv.x*63.0-uTime*.11);
-        gl_FragColor=vec4(.20,.31,.39,shape*side*drift*.085);
+        float pools=exp(-pow((vUv.x-.59)*6.1,2.0))+.35*exp(-pow((vUv.x-.28)*11.0,2.0));
+        gl_FragColor=vec4(.26,.40,.51,shape*side*drift*pools*.16);
         #include <colorspace_fragment>
       }`,transparent:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending
   });

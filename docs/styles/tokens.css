@@ -2,9 +2,9 @@
    The atmosphere is the only expressive surface; controls stay matte. */
 :root {
   color-scheme: dark;
-  --page: #080e17;
-  --surface: #111b27;
-  --surface-raised: #1b2939;
+  --page: #090e14;
+  --surface: #111e27;
+  --surface-raised: #1d2d38;
   --surface-inset: #0b1521;
   --line: #354657;
   --line-strong: #597084;
@@ -12,8 +12,8 @@
   --soft-ink: #bfccd9;
   --muted: #a7b7c8;
   --accent: #b4d8ec;
-  --primary: #dceaf3;
-  --primary-ink: #102133;
+  --primary: #d8e5ea;
+  --primary-ink: #11232d;
   --warning: #f2cda5;
   --danger: #f4b3ac;
   --green: var(--accent);
@@ -29,7 +29,7 @@
   font-synthesis: none;
 }
 *, *::before, *::after { box-sizing: border-box; }
-html { scroll-padding-top: 88px; }
+html { scroll-padding-top: 88px; scrollbar-gutter: stable; }
 body { min-width: 280px; margin: 0; background: var(--page); }
 body, button, input, textarea, select { font: inherit; }
 button, input, textarea, select { color: inherit; }
@@ -43,7 +43,7 @@ h1, h2, h3, h4, p { margin: 0; }
 [hidden] { display: none !important; }
 .skip { position: fixed; z-index: 10; top: 10px; left: 10px; padding: 10px 15px; background: var(--primary); color: var(--primary-ink); border-radius: 7px; transform: translateY(-160%); }
 .skip:focus { transform: none; }
-.button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid transparent; border-radius: 8px; padding: 9px 15px; min-height: 40px; font-size: 13px; font-weight: 620; line-height: 1.25; white-space: nowrap; transition: background-color .16s, border-color .16s, color .16s; }
+.button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid transparent; border-radius: 6px; padding: 9px 15px; min-height: 40px; font-size: 13px; font-weight: 620; line-height: 1.25; white-space: nowrap; transition: background-color .16s, border-color .16s, color .16s; }
 .button svg, .scene-tool svg, .log-title svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
 .button.dark { background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
 .button.dark:hover { background: #f2f8ff; border-color: #f2f8ff; }

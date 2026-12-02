@@ -1,5 +1,6 @@
+import { openSpatial, closeSpatial, registerSpatial } from "./spatial-focus.js?v=5";
 import { createConversationEditor, validPath } from "./conversation-editor.js?v=2";
-import { createPromptLibrary } from "./prompt-library.js?v=1";
+import { createPromptLibrary } from "./prompt-library.js?v=2";
 
 const REPOSITORY = "Q-1844/zeekeai-public-evaluation";
 const HOST = "https://q-1844.github.io";
@@ -108,14 +109,15 @@ function resetTask() {
 async function openForm(event) {
   if (!dialog.showModal || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
+  const trigger = event.currentTarget;
   if (document.fullscreenElement && document.exitFullscreen) {
     await document.exitFullscreen().catch(() => {});
   }
   const fromBoard = [...document.querySelectorAll("#model-choices [aria-pressed='true']")]
     .map((item) => item.dataset.model);
   editor.seed(fromBoard);
-  dialog.showModal();
-  $("task-name").focus();
+  openSpatial(dialog, $("experiment-station"), trigger);
+  $("task-name").focus({ preventScroll: true });
 }
 
 function taskData() {
@@ -381,8 +383,9 @@ clearToken.addEventListener("click", () => {
   note("已清除本标签页的令牌。");
   direct.focus();
 });
-$("task-close").addEventListener("click", () => { if (!busy) dialog.close(); });
+$("task-close").addEventListener("click", () => { if (!busy) closeSpatial(dialog); });
 dialog.addEventListener("cancel", (event) => { if (busy) event.preventDefault(); });
+registerSpatial(dialog);
 dialog.addEventListener("close", () => {
   closeAuth();
   if (!outcomeUnknown) note("");
@@ -401,5 +404,5 @@ $("copy-task").addEventListener("click", async () => {
   }
 });
 if (location.hash === "#new-task" && dialog.showModal) {
-  dialog.showModal();
+  openSpatial(dialog, $("experiment-station"));
 }

@@ -1,3 +1,4 @@
+import { openSpatial, closeSpatial, registerSpatial } from "./spatial-focus.js?v=5";
 const KEY = "zeekeai.prompt-library.v1";
 const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_ENTRIES = 100;
@@ -102,7 +103,7 @@ export function createPromptLibrary() {
     body.append(summary, preview);
     const controls = document.createElement("div");
     controls.className = "task-actions";
-    if (pick) controls.append(button("使用", () => { pick(item.text); dialog.close(); }, true));
+    if (pick) controls.append(button("使用", () => { pick(item.text); closeSpatial(dialog); }, true));
     if (!item.builtin) controls.append(button("编辑", () => startEditor(item, index)));
     controls.append(button("复制模板", () => startEditor({ ...item, name: item.name.slice(0, 75) + " · 副本" })));
     if (!item.builtin) controls.append(button("删除", () => {
@@ -135,7 +136,8 @@ export function createPromptLibrary() {
     edit.hidden = true;
     notice(readError ? "浏览器中的提示词库无法读取。可导入之前的 JSON 备份。" : "", readError);
     render();
-    dialog.showModal();
+    const trigger = document.activeElement;
+    openSpatial(dialog, trigger?.closest("dialog") ? null : trigger, trigger);
     if (draft !== undefined) startEditor({ text: draft });
     else search.focus();
   }
@@ -159,7 +161,8 @@ export function createPromptLibrary() {
   search.addEventListener("input", render);
   $("library-new").addEventListener("click", () => startEditor());
   $("library-cancel").addEventListener("click", () => { edit.hidden = true; });
-  $("library-close").addEventListener("click", () => dialog.close());
+  registerSpatial(dialog);
+  $("library-close").addEventListener("click", () => closeSpatial(dialog));
   $("library-import").addEventListener("click", () => file.click());
   file.addEventListener("change", async () => {
     const archive = file.files[0];

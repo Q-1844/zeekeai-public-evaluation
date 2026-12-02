@@ -3,6 +3,7 @@ import { makeRainData, rippleData } from "../docs/scene/rain-data.js";
 import { createRainVolume, createRipples } from "../docs/scene/rain-volume.js";
 import { createWater } from "../docs/scene/water.js";
 import { createSky, createMist } from "../docs/scene/sky.js";
+import { WetGlass } from "../docs/scene/wet-glass.js";
 import { FallbackWorld } from "../docs/scene/fallback-world.js";
 
 for (const compact of [false,true]) {
@@ -12,7 +13,7 @@ for (const compact of [false,true]) {
   assert.equal(rain.fall.length,rain.count*4);
   assert.equal(rain.appearance.length,rain.count*2);
   assert.deepEqual(rain,makeRainData(compact));
-  for (const array of [rain.locations,rain.fall,rain.appearance,ripples.locations,ripples.speeds])
+  for (const array of [rain.locations,rain.fall,rain.appearance,ripples.locations,ripples.speeds,ripples.seeds])
     assert(array.every(Number.isFinite));
   const xs=rain.locations.filter((_,i)=>i%3===0), zs=rain.locations.filter((_,i)=>i%3===1);
   assert(xs.some(x=>x<-20)&&xs.some(x=>x>20));
@@ -27,6 +28,16 @@ for (const compact of [false,true]) {
   assert(water.material.uniforms.tDiffuse);
   water.resize(compact?390:1440,850);
   assert(water.mesh.getRenderTarget().width<=1000);
+  const glass=new WetGlass(compact, true);
+  glass.resize(800, 600, .75);
+  const runners=glass.beads.filter(drop=>drop.runner);
+  const initial=runners.map(drop=>drop.y);
+  for(let n=0;n<40;n++)glass.step(.02, .85);
+  assert(runners.some((drop,index)=>drop.y<initial[index]));
+  assert(glass.trails.length>0);
+  assert.equal(glass.target.width,600);
+  assert(glass.geometry.getAttribute("aDrop").count>=glass.beads.length);
+  glass.dispose();
   const sky=createSky(), mist=createMist();
   for(const part of [volume,impact,water,sky,mist])part.dispose();
 }

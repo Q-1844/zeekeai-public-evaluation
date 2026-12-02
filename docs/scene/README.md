@@ -1,20 +1,30 @@
-# 雨中实验室 · 场景实现
+# 雨中实验室 V2
 
-背景占据整个视口，不是内容区中的图表。三维雨场按距离分配雨丝密度、尺寸和落速，GPU 使用实例化几何绘制摄像机朝向的细丝。落地波纹的时间相位取自同一雨场；水面采用平面反射摄像机。轻微鼠标视差同时作用于观察摄像机和前景卡片，背景不接收鼠标事件，卡片始终保留标准表单和键盘操作。
+观测台在同一透视空间里呈现近、中、远三层雨幕。雨丝使用 GPU 实例化几何，受观测角度和环境光影响。落水波纹复用对应雨丝的坐标和落地相位。水面使用镜面摄像机绘制场景反射，并在掠射角与同一个天空光照函数衔接。
+
+玻璃以场景渲染纹理为输入。玻璃水珠使用弯曲的采样坐标、明暗弧线和高光表现折射。滑落水珠会收集较小的附着水珠，改变大小和速度，并留下逐渐消失的水痕。表单与文字在独立的可交互层，参与焦点管理与标准键盘输入。
 
 | 模块 | 职责 |
 | --- | --- |
-| `controller.js` | 渲染器选择、动画与声音、视差、沉浸模式、真实状态显示 |
-| `webgl-world.js` | 三维场景、透视摄像机、尺寸与资源管理 |
-| `rain-data.js` / `rain-volume.js` | 三维粒子实例和落地波纹 |
-| `water.js` / `sky.js` | 平面反射、光照空间和薄雾 |
-| `fallback-world.js` | WebGL2 不可用时的轻量 Canvas2D 投影 |
-| `audio.js` | 用户操作后合成雨声 |
-| `../styles/` | 色彩变量、浮动工作台、任务编辑器 |
-| `../vendor/three/` | 固定版本的 MIT Three.js 以及 Reflector |
+| `controller.js` | 雨势、声音、视差、沉浸模式、暂停与特效开关 |
+| `webgl-world.js` | 透视相机、三维场景、尺寸与资源管理 |
+| `rain-data.js` / `rain-volume.js` | 三维粒子实例、局部照明和落地波纹 |
+| `water.js` / `sky.js` | 平面反射、掠射角天空与薄雾 |
+| `wet-glass.js` | 水珠动力学、实时取样折射与渲染目标 |
+| `fallback-world.js` | WebGL2 不可用时的 Canvas 2D 雨景 |
+| `audio.js` | 经用户操作播放的合成环境声 |
+| `../spatial-focus.js` | 卡片三维路径、原位交接、焦点与反向归位 |
 
-参考 [Rainform](https://github.com/afterimage-lab/Rainform) 的雨景构图与深度层次，未复制其非商业授权源码。实际 Three.js 组件来自 [官方 r165](https://github.com/mrdoob/three.js/tree/r165)，许可证和修改说明见 vendor 目录。其余雨丝、水面、雾和界面代码为本项目实现。
+空间过渡使用每张卡片的实际位置、尺寸和三轴角度。聚焦后由原有的原生对话框接收键盘与指针。队列、运行记录和档案将原始列表移到阅读面板，关闭时归还，确保刷新、筛选和下载始终指向同一批 DOM 节点。
 
-桌面最多 6,500 个实例，紧凑模式最多 2,350 个，限制像素比和反射贴图大小。编辑时减少帧率，页面不可见时暂停更新，支持系统减少动态效果设置。页面、依赖和声音均在本地完成，无额外 CDN 或服务。
+桌面最多绘制 6,500 条雨丝，紧凑模式最多 2,350 条。页面不可见时暂停渲染，编辑时放慢雨景更新。持续慢帧时逐步降低场景分辨率。触控和减少动态效果模式采用稳定布局，玻璃、声音、动画和整套视觉特效可以独立控制。
 
-离线逻辑检查：`node tests/test_studio_scene.mjs`。浏览器验收需要 Playwright 的 Chromium（`ZEEKE_OFFLINE_BROWSER_TESTS=1 python -m unittest discover -s tests -v`）。设置 `ZEEKE_REQUIRE_WEBGL=1` 时，使用软件 WebGL2 检查真正的渲染路径、动态画面和任务编辑器，全部 GitHub/评测 API 请求使用本地模拟数据。
+## 本地运行
+
+在仓库根目录运行 `python3 -m http.server 8000 -d docs`，访问 `http://localhost:8000/`。本地可编辑任务、检查配置并转到 GitHub 确认。页面内令牌直提沿用原来的 GitHub Pages 来源校验。正式的 Pages 工作流仍负责生成公开数据快照。
+
+`node tests/test_studio_scene.mjs` 检查场景数据和轻量渲染路径。安装 Playwright 和 Chromium 后，可用 `ZEEKE_OFFLINE_BROWSER_TESTS=1 ZEEKE_REQUIRE_WEBGL=1 python3 -m unittest discover -s tests -v` 检查 WebGL2 和评测流程。浏览器测试拦截外部请求并使用模拟数据。
+
+## 参考
+
+研究了 [Rainform](https://github.com/afterimage-lab/Rainform) 的分层降雨、落水相位与波纹，以及 [Lucas Bebber 的 RainEffect](https://tympanus.net/codrops/2015/11/04/rain-water-effect-experiments/) 的水珠汇聚、滑落和视图取样。这两项参考的源码和资产均未引入。渲染基础依赖为仓库原有的 [Three.js r165](https://github.com/mrdoob/three.js/tree/r165)，授权见 `../vendor/three/LICENSE`。标题的字体子集来自 Noto Serif CJK SC，授权见 `../type/OFL.txt`。

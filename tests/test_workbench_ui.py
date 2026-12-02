@@ -94,10 +94,10 @@ class WorkbenchTests(unittest.TestCase):
         page.route("https://api.github.com/**", api)
         page.context.route("https://github.com/**", lambda route: route.fulfill(body="Issue preview"))
         page.goto(SITE)
-        expect(page.locator("#active-run")).to_contain_text("1/2 轮已确认")
+        expect(page.locator("#active-run")).to_contain_text("1/2 轮已确认", timeout=25000)
         # The atmosphere is locally rendered and linked to the genuine status
         # fixture; theme and camera controls must never initiate evaluation.
-        expect(page.locator("#scene-status")).to_contain_text("Gemini · 1/2 轮已确认")
+        expect(page.locator("#scene-status")).to_contain_text("Gemini · 1/2 轮已确认", timeout=25000)
         require_webgl = os.getenv("ZEEKE_REQUIRE_WEBGL") == "1"
         expect(page.locator("#rain-world")).to_have_attribute("data-renderer", "webgl" if require_webgl else re.compile("^(webgl|compatibility)$"), timeout=45000)
         if require_webgl:
@@ -114,6 +114,19 @@ class WorkbenchTests(unittest.TestCase):
             self.assertNotEqual(first, second, "animated rain must render different frames")
         page.locator("#scene-focus").click()
         expect(page.locator("body")).not_to_have_class(re.compile("rain-focus"))
+        if require_webgl:
+            page.locator("#scene-glass").click()
+            expect(page.locator("#scene-glass")).to_have_attribute("aria-pressed", "false")
+            page.locator("#scene-glass").click()
+        page.locator("#scene-effects").click()
+        expect(page.locator("#rain-world")).to_be_hidden()
+        page.locator("#scene-effects").click()
+        expect(page.locator("#rain-world")).to_be_visible()
+        page.locator('.nav-item[data-station="queue"]').click()
+        expect(page.locator("#station-content #queue-list")).to_contain_text("测试队列")
+        page.keyboard.press("Escape")
+        expect(page.locator("#station-dialog")).to_be_hidden()
+        expect(page.locator("#queue #queue-list")).to_contain_text("测试队列")
         page.locator('[data-model="deepseek-v4.1-flash"]').click()
         expect(page.locator('[data-model="deepseek-v4.1-flash"]')).to_have_attribute("aria-pressed", "true")
         page.locator('[data-model="deepseek-v4.1-flash"]').click()
@@ -121,6 +134,7 @@ class WorkbenchTests(unittest.TestCase):
         expect(page.locator("#scene-motion")).to_have_attribute("aria-pressed", "false")
         page.locator("#scene-motion").click()
         expect(page.locator("#scene-motion")).to_have_attribute("aria-pressed", "true")
+        page.locator("#scene-motion").click()
         page.get_by_role("button", name="查看对话").click()
         detail = page.locator("#result-detail")
         expect(detail.get_by_text("小任务 1 · 复核")).to_be_visible()

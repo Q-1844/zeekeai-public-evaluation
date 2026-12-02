@@ -1,5 +1,6 @@
 import * as THREE from "../vendor/three/three.module.min.js";
 import { Reflector } from "../vendor/three/Reflector.js";
+import { SKY_LIGHT } from "./sky.js?v=5";
 
 /* The licensed upstream planar Reflector renders the actual scene from a
    mirrored camera. This material adds original, low-amplitude water motion
@@ -24,6 +25,7 @@ const WATER_SHADER={
     uniform float uIntensity;
     varying vec4 vReflection;
     varying vec3 vWorld;
+    ${SKY_LIGHT}
     float hash(vec2 n){return fract(sin(dot(n,vec2(127.1,311.7)))*43758.5453);}
     void main(){
       vec2 p=vWorld.xz;
@@ -32,13 +34,13 @@ const WATER_SHADER={
       float c=sin(p.x*3.15+p.y*4.04+uTime*2.51);
       vec2 d=vec2(a*.65+b*.28,b*.63+c*.16);
       float nearFade=clamp(1.0/(.2+length(cameraPosition-vWorld)*.08),0.0,1.0);
-      vec2 proj=vReflection.xy/max(.001,vReflection.w)+d*.0045*nearFade*uIntensity;
+      vec2 proj=vReflection.xy/max(.001,vReflection.w)+d*.0065*nearFade*uIntensity;
       vec2 spread=vec2(.0012,.0020)*(.4+nearFade);
       vec3 mirror=texture2D(tDiffuse,clamp(proj,vec2(.002),vec2(.998))).rgb*.58;
       mirror+=texture2D(tDiffuse,clamp(proj+spread,vec2(.002),vec2(.998))).rgb*.21;
       mirror+=texture2D(tDiffuse,clamp(proj-spread,vec2(.002),vec2(.998))).rgb*.21;
       vec3 view=normalize(cameraPosition-vWorld);
-      float fresnel=.22+.58*pow(1.0-max(view.y,0.0),2.8);
+      float fresnel=.28+.63*pow(1.0-max(view.y,0.0),2.5);
       vec3 deep=color*(.75+.25*nearFade);
       vec3 base=mix(deep,mirror,fresnel);
       // Fleeting micro-facets on wet ground: a cell-based specular field,
@@ -47,18 +49,22 @@ const WATER_SHADER={
       float seed=hash(cell);
       float glint=pow(max(0.0,sin(seed*6.283+uTime*(.48+seed*.35))),28.0);
       glint*=pow(max(0.0,a*.42+b*.42+c*.16),2.0)*nearFade;
-      base+=vec3(.18,.30,.37)*glint*.055*uIntensity;
-      float fade=exp(-length(cameraPosition-vWorld)*.008);
-      base=mix(vec3(.009,.019,.032),base,fade);
+      float moonPath=exp(-pow((p.x-5.0-p.y*.15)*.14,2.0));
+      base+=vec3(.19,.30,.37)*glint*moonPath*.11*uIntensity;
+      // Blend the grazing angles into the same sky used above the water.
+      // The planar camera clips at the interface, so its edge can be empty.
+      vec3 incidentSky=skyRadiance(vec3(-view.x,view.y,-view.z));
+      base=mix(incidentSky,base,smoothstep(.034,.155,view.y));
       gl_FragColor=vec4(base,1.0);
       #include <colorspace_fragment>
     }
   `
 };
 
-export function createWater(compact){
-  const geometry=new THREE.PlaneGeometry(200,200);
+export function createWater(compact, halfFloat=false){
+  const geometry=new THREE.PlaneGeometry(1120,1120);
   const mesh=new Reflector(geometry,{textureWidth:compact?384:640,textureHeight:compact?256:360,color:0x112532,clipBias:.001,multisample:0,shader:WATER_SHADER});
+  if(halfFloat)mesh.getRenderTarget().texture.type=THREE.HalfFloatType;
   mesh.rotation.x=-Math.PI/2;
   mesh.position.z=-16;mesh.renderOrder=0;
   return {mesh,material:mesh.material,

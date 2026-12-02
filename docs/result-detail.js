@@ -1,3 +1,4 @@
+import { openSpatial, closeSpatial, registerSpatial } from "./spatial-focus.js?v=5";
 const $ = (id) => document.getElementById(id);
 const MAX_BYTES = 32 * 1024 * 1024;
 const STATES = new Map([
@@ -79,14 +80,15 @@ export function createResultViewer() {
     status.textContent = note;
   }
 
-  async function open(tag, asset) {
+  async function open(tag, asset, trigger) {
     request?.abort();
     const controller = new AbortController();
     request = controller;
     body.replaceChildren();
     $("detail-download").href = asset.browser_download_url;
     status.textContent = "正在读取原始回复…";
-    dialog.showModal();
+    const source = trigger?.closest(".result-row");
+    openSpatial(dialog, trigger?.closest("dialog") ? null : source, trigger);
     const timeout = setTimeout(() => controller.abort(), 20000);
     try {
       const response = await fetch(`./run-details/${tag}.json`, { signal: controller.signal, credentials: "omit" });
@@ -98,7 +100,8 @@ export function createResultViewer() {
     } finally { clearTimeout(timeout); }
   }
 
-  $("detail-close").addEventListener("click", () => dialog.close());
+  registerSpatial(dialog);
+  $("detail-close").addEventListener("click", () => closeSpatial(dialog));
   dialog.addEventListener("close", () => { request?.abort(); request = null; body.replaceChildren(); });
   $("detail-import").addEventListener("click", () => input.click());
   input.addEventListener("change", async () => {
