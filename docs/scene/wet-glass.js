@@ -40,7 +40,7 @@ const fragment = /* glsl */ `
     // Curved drop acts as a convex lens. Its off-axis view is inverted and
     // changes continuously with whatever the mirrored rain scene renders.
     float elevation = sqrt(max(.0, 1.0 - min(d*d, 1.0)));
-    vec2 bent = vCenter - p * (.048 + vRadii * 1.25) * (.52 + elevation * .48);
+    vec2 bent = vCenter - p * (.021 + vRadii * 1.15) * (.52 + elevation * .48);
     vec3 through = texture2D(uScene, clamp(bent, .002, .998)).rgb;
     vec2 n = normalize(p + vec2(.0001, .0001));
     float rim = smoothstep(.48, .94, d);
@@ -49,7 +49,7 @@ const fragment = /* glsl */ `
       * exp(-pow((d - .70) * 8.0, 2.0));
     float secondary = pow(max(0.0, dot(n, vec2(.55, -.835))), 5.0)
       * exp(-pow((d - .87) * 12.0, 2.0));
-    vec3 light = vec3(.49, .64, .77) * uLight * (.52 + vShape.w * .48);
+    vec3 light = vec3(.57, .67, .74) * uLight * (.52 + vShape.w * .48);
     vec3 bead = mix(outside, through, .83) * (.93 - darkArc * .75)
       + light * (specular * .36 + secondary * .115);
     float halo = (1.0 - smoothstep(.97, 1.13, d)) * (1.0 - mask) * .34;
@@ -64,7 +64,7 @@ export class WetGlass {
     this.random = seeded(65708);
     this.beads = [];
     this.trails = [];
-    this.capacity = compact ? 210 : 420;
+    this.capacity = compact ? 350 : 680;
     this.target = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: true, type: halfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType });
     this.camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 2);
     this.camera.position.z = 1;
@@ -106,19 +106,19 @@ export class WetGlass {
     this.width = width;
     this.height = height;
     this.material.uniforms.uViewport.value.set(width, height);
-    this.target.setSize(Math.round(width * ratio), Math.round(height * ratio));
+    this.target.setSize(Math.max(1, Math.floor(width * ratio)), Math.max(1, Math.floor(height * ratio)));
     if (!this.beads.length) {
-      const count = this.compact ? 104 : 238;
-      this.beads = Array.from({ length: count }, (_, i) => this.bead(i < (this.compact ? 4 : 10), true));
+      const count = this.compact ? 205 : 460;
+      this.beads = Array.from({ length: count }, (_, i) => this.bead(i < (this.compact ? 8 : 19), true));
     }
   }
 
   bead(runner = false, initial = false) {
     const random = this.random;
     const side = random() < .53 ? -1 : 1;
-    const x = .5 + side * (.49 * Math.pow(random(), .65));
+    const x = .5 + side * (.49 * Math.pow(random(), .83));
     const y = initial ? random() : runner ? 1.04 : random();
-    const radius = runner ? 5 + random() * 5 : 1.1 + Math.pow(random(), 2.6) * 5.6;
+    const radius = runner ? 4.4 + random() * 6.1 : .85 + Math.pow(random(), 2.15) * 5.6;
     return {
       x, y, radius, runner, speed: runner ? 17 + 47 * random() : 0,
       shape: random() * 2 - 1, polish: random(), trailAt: y,
@@ -129,7 +129,7 @@ export class WetGlass {
   step(dt, intensity) {
     const width = this.width;
     const height = this.height;
-    const strength = .32 + intensity * .78;
+    const strength = .54 + intensity * .72;
     for (const trail of this.trails) trail.life -= dt;
     this.trails = this.trails.filter(trail => trail.life > 0);
     for (let i = 0; i < this.beads.length; i++) {
@@ -154,7 +154,8 @@ export class WetGlass {
         if (wet.runner || wet.age < .45) continue;
         const dx = (wet.x - drop.x) * width;
         const dy = (wet.y - THREE.MathUtils.clamp(wet.y, drop.y, previousY)) * height;
-        if (Math.hypot(dx, dy) > (drop.radius + wet.radius) * .62) continue;
+        const reach = (drop.radius + wet.radius) * .62;
+        if (dx * dx + dy * dy > reach * reach) continue;
         drop.radius = Math.min(13, Math.sqrt(drop.radius ** 2 + wet.radius ** 2 * .72));
         drop.x += dx * .12 / width;
         drop.speed = Math.min(116, drop.speed + 9);
@@ -164,7 +165,7 @@ export class WetGlass {
     }
   }
 
-  render(renderer, scene, camera, dt, intensity, pointerX, pointerY) {
+  render(renderer, scene, camera, dt, intensity) {
     if (dt > 0) this.step(dt, intensity);
     renderer.setRenderTarget(this.target);
     renderer.render(scene, camera);
@@ -173,7 +174,7 @@ export class WetGlass {
     let index = 0;
     const place = (x, y, radius, height, tilt, taper, opacity, polish) => {
       if (index === this.capacity) return;
-      this.positions.setXYZW(index, x - pointerX * .008, y + pointerY * .006, radius, height);
+      this.positions.setXYZW(index, x, y, radius, height);
       this.shapes.setXYZW(index, tilt, taper, opacity, polish);
       index += 1;
     };
@@ -182,7 +183,7 @@ export class WetGlass {
         drop.shape * .19, drop.runner ? -.29 : drop.shape * .13,
         Math.min(1, drop.age * 1.25) * (drop.runner ? .96 : .77 + drop.polish * .20), drop.polish);
     }
-    for (const trail of this.trails.slice(-100)) {
+    for (const trail of this.trails.slice(-145)) {
       place(trail.x, trail.y, trail.radius, trail.length, .06, -.23, Math.min(.36, trail.life * .155), .25);
     }
     this.geometry.instanceCount = index;

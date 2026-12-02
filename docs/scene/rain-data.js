@@ -7,7 +7,7 @@ export function makeRainData(compact = false) {
   const layers = [
     { count: compact ? 1350 : 3750, x: 34, z0: -34, z1: -9, speed: .18, length: .54, width: .008, weight: .32 },
     { count: compact ? 850 : 2300, x: 25, z0: -9, z1: 6, speed: .29, length: .85, width: .013, weight: .52 },
-    { count: compact ? 150 : 450, x: 17, z0: 6, z1: 15.3, speed: .45, length: 1.18, width: .019, weight: .67 }
+    { count: compact ? 150 : 450, x: 17, z0: 6, z1: 15.3, speed: .45, length: .84, width: .021, weight: .67 }
   ];
   const count = layers.reduce((n,l)=>n+l.count,0);
   const locations = new Float32Array(count*3); // x, z, cycle phase

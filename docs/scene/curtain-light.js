@@ -1,57 +1,41 @@
 import * as THREE from "../vendor/three/three.module.min.js";
-import { curtainBanks } from "./curtain-data.js?v=6";
+import { heartPosition, heartTurn } from "./curtain-data.js?v=7";
 import { seeded, TAU } from "./math.js?v=4";
 
 export function createCurtainHaze() {
-  const mesh = new THREE.Group();
-  const materials = [];
-  const geometry = new THREE.PlaneGeometry(1, 1);
-  for (const bank of curtainBanks) {
-    const material = new THREE.ShaderMaterial({
-      uniforms: { uTime: {value: 0}, uStrength: {value: bank.share / .60} },
-      vertexShader: /* glsl */ `
-        varying vec2 vUv;
-        void main() {
-          vUv = uv;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-      `,
-      fragmentShader: /* glsl */ `
-        uniform float uTime;
-        uniform float uStrength;
-        varying vec2 vUv;
-        void main() {
-          float horizontal = exp(-pow((vUv.x - .5) * 5.4, 2.0));
-          float height = vUv.y * 2.5;
-          float movingEdge = .16 + .14 * sin(vUv.x * 39.0 - uTime * .39)
-            + .08 * cos(vUv.x * 71.0 + uTime * .31);
-          float veil = exp(-height * (4.2 - movingEdge * 2.8));
-          float alpha = horizontal * veil * smoothstep(0.0, .06, height)
-            * (1.0 - smoothstep(.66, 1.0, vUv.y)) * (.18 + .1 * movingEdge) * uStrength;
-          gl_FragColor = vec4(.39, .47, .55, alpha);
-          #include <colorspace_fragment>
-        }
-      `,
-      transparent: true,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending
-    });
-    const plane = new THREE.Mesh(geometry, material);
-    plane.position.set(bank.center[0], 1.25, bank.center[1]);
-    plane.scale.set(bank.spread[0] * 4.7, 2.5, 1);
-    plane.renderOrder = 2;
-    mesh.add(plane);
-    materials.push(material);
-  }
-  return {
-    mesh,
-    setTime(time) { for (const material of materials) material.uniforms.uTime.value = time; },
-    dispose() {
-      geometry.dispose();
-      for (const material of materials) material.dispose();
-    }
-  };
+  const geometry = new THREE.PlaneGeometry(18, 2.05);
+  const material = new THREE.ShaderMaterial({
+    uniforms: { uTime: {value: 0} },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      varying vec2 vUv;
+      void main() {
+        float horizontal = exp(-pow((vUv.x - .5) * 5.6, 2.0));
+        float height = vUv.y * 2.05;
+        float draft = sin(vUv.x * 41.0 - uTime * .32) * .14;
+        float veil = exp(-height * (4.3 + draft));
+        float alpha = horizontal * veil * smoothstep(0.0, .06, height)
+          * (1.0 - smoothstep(.63, 1.0, vUv.y)) * .18;
+        gl_FragColor = vec4(.36, .39, .43, alpha);
+        #include <colorspace_fragment>
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.set(heartPosition[0], 1.025, heartPosition[1]);
+  mesh.renderOrder = 2;
+  return { mesh, material, dispose() { geometry.dispose(); material.dispose(); } };
 }
 
 export function createCurtainSpray({ count, locations, speeds, seeds }) {
@@ -75,23 +59,26 @@ export function createCurtainSpray({ count, locations, speeds, seeds }) {
   geometry.setAttribute("aFall", new THREE.BufferAttribute(falls, 4));
   geometry.setAttribute("aArc", new THREE.BufferAttribute(arcs, 4));
   const material = new THREE.ShaderMaterial({
-    uniforms: { uTime: {value: 0}, uIntensity: {value: .85} },
+    uniforms: { uTime: {value: 0}, uIntensity: {value: .85}, uSpin: {value: heartTurn} },
     vertexShader: /* glsl */ `
       attribute vec4 aFall;
       attribute vec4 aArc;
       uniform float uTime;
+      uniform float uSpin;
       varying float vAlpha;
       void main() {
         float age = fract(aFall.z + uTime * aFall.w) / aFall.w;
         float height = aArc.z * age - 5.9 * age * age;
-        float impactX = aFall.x + .075 * sin(aArc.w * 18.0 + (uTime - age) * .8);
+        float impactX = aFall.x + .023 * sin(aArc.w * 18.0 + (uTime - age) * .8);
         vAlpha = 0.0;
         if (height <= .0) {
           gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
           gl_PointSize = 1.0;
           return;
         }
-        vec3 point = vec3(impactX + aArc.x * age, height + .012, aFall.y + aArc.y * age);
+        float turn = -age * uSpin;
+        vec2 impact = vec2(impactX*cos(turn)+aFall.y*sin(turn),-impactX*sin(turn)+aFall.y*cos(turn));
+        vec3 point = vec3(impact.x + aArc.x * age, height + .012, impact.y + aArc.y * age);
         vec4 projected = modelViewMatrix * vec4(point, 1.0);
         vAlpha = (1.0 - clamp(age * 2.8, 0.0, 1.0)) * exp(projected.z * .014);
         gl_Position = projectionMatrix * projected;

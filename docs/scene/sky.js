@@ -8,9 +8,9 @@ export const SKY_LIGHT = /* glsl */ `
     float broad=exp(-pow((d.x-.20)*3.3,2.0))*horizon*front;
     float axis=exp(-pow((d.x-.28)*9.0,2.0)-pow((d.y-.015)*10.0,2.0))*front;
     float farLamp=exp(-pow((d.x+.54)*8.0,2.0)-pow((d.y-.008)*14.0,2.0))*front;
-    vec3 sky=vec3(.0018,.0038,.0078)+horizon*vec3(.003,.006,.010);
-    sky+=broad*vec3(.020,.039,.058)+axis*vec3(.021,.035,.048);
-    sky+=farLamp*vec3(.017,.014,.010);
+    vec3 sky=vec3(.0019,.0026,.0033)+horizon*vec3(.0028,.0035,.0045);
+    sky+=broad*vec3(.010,.016,.023)+axis*vec3(.008,.013,.017);
+    sky+=farLamp*vec3(.008,.007,.005);
     float upperFade=1.0-smoothstep(.15,1.0,abs(d.y));
     vec3 dark = vec3(.0011,.00125,.00155) + vec3(.0015,.0020,.0025) * horizon * front;
     return mix(sky*(.76+.24*upperFade), dark, curtain);
@@ -43,11 +43,11 @@ export function createMist(){
       void main(){float shape=exp(-pow((vUv.y-.26)*4.2,2.0))*smoothstep(.0,.23,vUv.y)*(1.0-smoothstep(.63,1.0,vUv.y));
         float side=sin(vUv.x*3.14159265);float drift=.72+.16*sin(vUv.x*27.0+uTime*.08)+.10*cos(vUv.x*63.0-uTime*.11);
         float pools=exp(-pow((vUv.x-.59)*6.1,2.0))+.35*exp(-pow((vUv.x-.28)*11.0,2.0));
-        gl_FragColor=vec4(.26,.40,.51,shape*side*drift*pools*.16);
+        gl_FragColor=vec4(.30,.34,.38,shape*side*drift*pools*.080);
         #include <colorspace_fragment>
       }`,transparent:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending
   });
   const group=new THREE.Group();
-  for(const z of [-22,-13,-5]){const mesh=new THREE.Mesh(geometry,material);mesh.position.set(0,1.9,z);mesh.renderOrder=2;group.add(mesh);}
+  for(const z of [-22,-13,-5]){const mesh=new THREE.Mesh(geometry,material);mesh.position.set(0,2.3,z);mesh.renderOrder=2;group.add(mesh);}
   return {mesh:group,material,dispose(){geometry.dispose();material.dispose();}};
 }

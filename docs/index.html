@@ -9,11 +9,11 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'">
   <title>ZEEKEAI · 雨中实验室</title>
   <link rel="stylesheet" href="./styles/tokens.css?v=5">
-  <link rel="stylesheet" href="./styles/workspace.css?v=6">
-  <link rel="stylesheet" href="./styles/editor.css?v=5">
+  <link rel="stylesheet" href="./styles/workspace.css?v=7">
+  <link rel="stylesheet" href="./styles/editor.css?v=7">
   <script src="./dashboard.js?v=11" type="module"></script>
   <script src="./task-form.js?v=6" type="module"></script>
-  <script src="./scene/controller.js?v=6" type="module"></script>
+  <script src="./scene/controller.js?v=7" type="module"></script>
 </head>
 <body>
   <div id="rain-world" class="rain-world" aria-hidden="true" data-renderer="loading"><canvas id="rain-fallback" class="rain-fallback"></canvas></div>
@@ -61,11 +61,12 @@
         <div class="welcome"><h1 id="scene-title">雨中实验室</h1><p class="welcome-text">在雨声里，观察模型如何作答。</p><div class="welcome-meta"><p class="scene-status"><i></i><span id="scene-status">正在读取运行状态</span></p><p id="sync-status" role="status">正在读取 GitHub 记录</p></div></div>
         <div class="weather-controls" id="scene-controls" aria-label="雨景设置">
           <div class="weather-control-head"><div class="scene-modes" role="group" aria-label="雨景模式">
-            <button type="button" data-scene-mode="curtain" aria-pressed="true">雨帘</button>
+            <button type="button" data-scene-mode="curtain" aria-pressed="true">爱心雨帘</button>
             <button type="button" data-scene-mode="wide" aria-pressed="false">全景雨</button>
+            <button type="button" data-scene-mode="mixed" aria-pressed="false">混合雨景</button>
           </div><button type="button" id="scene-focus" class="scene-focus" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/></svg><span id="scene-focus-label">沉浸观雨</span></button></div>
           <span id="scene-engine" class="scene-engine">雨景加载中</span>
-          <div class="weather-control-row"><label class="intensity-control" for="scene-intensity"><span>雨势 <strong id="scene-intensity-label">密雨</strong></span><input id="scene-intensity" type="range" min="22" max="120" value="85" aria-label="雨势"></label><div class="weather-icons"><button id="scene-glass" type="button" class="scene-tool" aria-pressed="true" aria-label="湿玻璃" title="湿玻璃"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5c1.8 3.5 5.2 6.8 5.2 10.2a5.2 5.2 0 0 1-10.4 0c0-3.4 3.4-6.7 5.2-10.2Z"/><path d="M9.6 14.2c.1 1 .6 1.6 1.3 1.8"/></svg></button><button id="scene-effects" type="button" class="scene-tool" aria-pressed="true" aria-label="视觉特效" title="视觉特效"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12s3-5.5 9-5.5 9 5.5 9 5.5-3 5.5-9 5.5S3 12 3 12Z"/><circle cx="12" cy="12" r="2.6"/></svg></button><button id="scene-motion" type="button" class="scene-tool" aria-pressed="true" aria-label="暂停雨景动画" title="暂停雨景"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="pause-icon" d="M9 5v14M15 5v14"/><path class="play-icon" d="m9 5 11 7-11 7z"/></svg></button><button id="scene-sound" type="button" class="scene-tool" aria-pressed="false" aria-label="开启环境声音" title="环境声音"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h4l5 5V5l-5 5zM16 9a5 5 0 0 1 0 6M19 6a9 9 0 0 1 0 12"/><path class="sound-muted" d="M19 4 5 20"/></svg></button></div></div>
+          <div class="weather-control-row"><label class="intensity-control" for="scene-intensity"><span>雨势 <strong id="scene-intensity-label">大雨</strong></span><input id="scene-intensity" type="range" min="22" max="120" value="108" aria-label="雨势"></label><div class="weather-icons"><button id="scene-effects" type="button" class="scene-tool" aria-pressed="true" aria-label="视觉特效" title="视觉特效"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12s3-5.5 9-5.5 9 5.5 9 5.5-3 5.5-9 5.5S3 12 3 12Z"/><circle cx="12" cy="12" r="2.6"/></svg></button><button id="scene-motion" type="button" class="scene-tool" aria-pressed="true" aria-label="暂停雨景动画" title="暂停雨景"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="pause-icon" d="M9 5v14M15 5v14"/><path class="play-icon" d="m9 5 11 7-11 7z"/></svg></button><button id="scene-sound" type="button" class="scene-tool" aria-pressed="false" aria-label="开启环境声音" title="环境声音"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h4l5 5V5l-5 5zM16 9a5 5 0 0 1 0 6M19 6a9 9 0 0 1 0 12"/><path class="sound-muted" d="M19 4 5 20"/></svg></button></div></div>
         </div>
       </section>
 

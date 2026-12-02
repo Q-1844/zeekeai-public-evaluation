@@ -1,7 +1,7 @@
 import * as THREE from "../vendor/three/three.module.min.js";
 import { Reflector } from "../vendor/three/Reflector.js";
-import { SKY_LIGHT } from "./sky.js?v=6";
-import { CURTAIN_CONTACT } from "./curtain-data.js?v=6";
+import { SKY_LIGHT } from "./sky.js?v=7";
+import { CURTAIN_CONTACT } from "./curtain-data.js?v=7";
 
 /* The licensed upstream planar Reflector renders the actual scene from a
    mirrored camera. This material adds original, low-amplitude water motion
@@ -56,13 +56,14 @@ const WATER_SHADER={
       base+=vec3(.19,.30,.37)*glint*moonPath*.11*uIntensity;
       // Blend the grazing angles into the same sky used above the water.
       // The planar camera clips at the interface, so its edge can be empty.
-      if(uCurtain>.5){
+      if(uCurtain>.0){
         float pools=curtainContact(vec2(p.x+.08*nearFade*d.x,p.y-.07));
         float moving=pow(max(0.0,.55+.25*a+.14*b+.10*c),2.0);
         vec3 graphite=vec3(.0018,.0022,.0028);
         vec3 wet=vec3(.080,.091,.104)*pools*(.48+moving*.52)*uIntensity;
         vec3 spark=vec3(.15,.18,.22)*glint*pools*.19*uIntensity;
-        base=graphite+wet+spark+mirror*(.03+.33*pools*pools);
+        vec3 heartWater=graphite+wet+spark+mirror*(.024+.35*pools*pools);
+        base=mix(base,heartWater,uCurtain);
       }
       vec3 incidentSky=skyRadiance(vec3(-view.x,view.y,-view.z),uCurtain);
       base=mix(incidentSky,base,smoothstep(.034,.155,view.y));
@@ -74,7 +75,7 @@ const WATER_SHADER={
 
 export function createWater(compact, halfFloat=false){
   const geometry=new THREE.PlaneGeometry(1120,1120);
-  const mesh=new Reflector(geometry,{textureWidth:compact?384:640,textureHeight:compact?256:360,color:0x112532,clipBias:.001,multisample:0,shader:WATER_SHADER});
+  const mesh=new Reflector(geometry,{textureWidth:compact?384:640,textureHeight:compact?256:360,color:0x131c23,clipBias:.001,multisample:0,shader:WATER_SHADER});
   if(halfFloat)mesh.getRenderTarget().texture.type=THREE.HalfFloatType;
   mesh.rotation.x=-Math.PI/2;
   mesh.position.z=-16;mesh.renderOrder=0;

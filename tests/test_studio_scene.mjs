@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { makeRainData, rippleData } from "../docs/scene/rain-data.js";
-import { makeCurtainData } from "../docs/scene/curtain-data.js";
+import { makeCurtainData, heartRunoff, heartTurn } from "../docs/scene/curtain-data.js";
 import { createCurtainHaze, createCurtainSpray } from "../docs/scene/curtain-light.js";
 import { createRainVolume, createRipples } from "../docs/scene/rain-volume.js";
 import { createWater } from "../docs/scene/water.js";
@@ -28,11 +28,19 @@ for (const compact of [false,true]) {
   const curtain=createRainVolume(compact,true);
   assert.deepEqual(curtain.data,makeCurtainData(compact));
   assert(curtain.data.count>rain.count);
-  const curtainImpact=createRipples(curtain.data,compact,true);
+  const runoff=heartRunoff(curtain.data,compact);
+  const curtainImpact=createRipples(runoff.impacts,compact,true);
   const haze=createCurtainHaze(), spray=createCurtainSpray(curtainImpact.data);
   assert.equal(curtainImpact.material.uniforms.uCurtain.value,1);
   assert(spray.mesh.geometry.getAttribute("aFall").count > curtainImpact.mesh.geometry.instanceCount);
-  assert(curtain.data.locations.filter((_,i)=>i%3===1).every(z=>z<0));
+  assert(curtain.data.locations.filter((_,i)=>i%3===1).every(z=>Math.abs(z)<=4));
+  assert(curtain.data.floor.every((low,index)=>low>0&&low<curtain.data.fall[index*4]));
+  assert(runoff.rain.window.every(share=>share>0&&share<1));
+  for(let index=0;index<runoff.rain.count;index++){
+    const expected=runoff.rain.locations[index*3+2]-runoff.rain.window[index];
+    assert(Math.abs(expected-runoff.impacts.locations[index*3+2])<1e-6);
+  }
+  assert(Math.abs(heartTurn*38-2*Math.PI)<1e-8);
   for(const part of [curtain,curtainImpact,haze,spray])part.dispose();
 
   const water=createWater(compact);
@@ -48,6 +56,7 @@ for (const compact of [false,true]) {
   assert(runners.some((drop,index)=>drop.y<initial[index]));
   assert(glass.trails.length>0);
   assert.equal(glass.target.width,600);
+  assert.equal(glass.beads.length,compact?205:460);
   assert(glass.geometry.getAttribute("aDrop").count>=glass.beads.length);
   glass.dispose();
   const sky=createSky(), mist=createMist();
@@ -67,6 +76,7 @@ for(const [w,h,compact] of [[1440,850,false],[390,844,true]]){
   assert.equal(canvas.width,Math.round(w*(compact?1:1.25)));
   for(const t of [0,1.25,2.5,3.75,5])renderer.render(t,.3,-.2);
   renderer.setMode("wide");renderer.render(1.25);
+  renderer.setMode("mixed");renderer.render(1.25);
   renderer.setMode("curtain");renderer.render(1.25);
   renderer.setIntensity(4);assert.equal(renderer.intensity,1.2);
   renderer.setIntensity(0);assert.equal(renderer.intensity,.22);

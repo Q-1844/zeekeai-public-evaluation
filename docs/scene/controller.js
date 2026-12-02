@@ -1,10 +1,10 @@
-import { FallbackWorld } from "./fallback-world.js?v=6";
+import { FallbackWorld } from "./fallback-world.js?v=7";
 import { createAtmosphereAudio } from "./audio.js?v=4";
 import { clamp } from "./math.js?v=4";
 
 const $=id=>document.getElementById(id);
 const root=$("rain-world"),fallbackCanvas=$("rain-fallback"),motionButton=$("scene-motion"),soundButton=$("scene-sound"),focusButton=$("scene-focus"),intensityInput=$("scene-intensity");
-const glassButton=$("scene-glass"),effectsButton=$("scene-effects");
+const effectsButton=$("scene-effects");
 const modeButtons=[...document.querySelectorAll("[data-scene-mode]")];
 const reduced=matchMedia("(prefers-reduced-motion: reduce)");
 const read=k=>{try{return localStorage.getItem(k);}catch{return null;}};
@@ -17,10 +17,11 @@ async function init(){
   const fallback=new FallbackWorld(fallbackCanvas,compact);let world=fallback,webgl=null;
   const audio=createAtmosphereAudio();audio.setMode("rain");
   const saved=Number(read("zeeke.rain.intensity.v3"));
-  let intensity=Number.isFinite(saved)&&saved>=.22&&saved<=1.2?saved:.85;
-  let motion=!reduced.matches&&read("zeeke.rain.motion.v3")!=="off",frame=0,last=0,time=0,px=0,py=0,tx=0,ty=0;
+  let intensity=Number.isFinite(saved)&&saved>=.22&&saved<=1.2?saved:1.08;
+  let motion=!reduced.matches&&read("zeeke.rain.motion.v3")!=="off",frame=0,last=0,time=0;
   let focused=false,disposed=false,slowFrames=0;
-  let mode=read("zeeke.rain.mode")==="wide"?"wide":"curtain";
+  const savedMode=read("zeeke.rain.mode");
+  let mode=savedMode==="wide"||savedMode==="mixed"?savedMode:"curtain";
   function setMode(value){
     mode=value;
     root.dataset.mode=mode;
@@ -28,17 +29,14 @@ async function init(){
     for(const button of modeButtons)button.setAttribute("aria-pressed",String(button.dataset.sceneMode===mode));
     world.setMode(mode);
   }
-  let effects=read("zeeke.rain.effects.v2")!=="off", glass=read("zeeke.rain.glass.v2")!=="off";
+  let effects=read("zeeke.rain.effects.v2")!=="off";
   function applyEffects(){
     root.hidden=!effects;
     document.body.dataset.rainEffects=effects?"on":"off";
     effectsButton.setAttribute("aria-pressed",String(effects));
-    glassButton.setAttribute("aria-pressed",String(glass&&effects&&Boolean(webgl)));
-    glassButton.disabled=!webgl||!effects;
     motionButton.disabled=!effects;
     intensityInput.disabled=!effects;
     for(const button of modeButtons)button.disabled=!effects;
-    if(webgl)webgl.glassEnabled=glass;
   }
   function dimensions(){return {w:Math.max(1,root.clientWidth||innerWidth),h:Math.max(1,root.clientHeight||innerHeight)};}
   function resize(){const {w,h}=dimensions();world.resize(w,h);paint(true);}
@@ -49,7 +47,7 @@ async function init(){
   function shouldDraw(){return !disposed&&effects&&motion&&!document.hidden;}
   function paint(instant=false,delta=.033){
     if(!effects||document.hidden)return;
-    try{world.render(time,px,py,delta,instant);}
+    try{world.render(time,delta,instant);}
     catch(err){if(world===webgl){console.warn("3D atmosphere unavailable; using the local compatibility renderer.");useFallback();}else{console.warn("Rain compatibility renderer unavailable.");motion=false;renderMotion();}}
   }
   function useFallback(){
@@ -68,12 +66,21 @@ async function init(){
           const {w,h}=dimensions();webgl.reduceResolution(w,h);slowFrames=0;
         }
       }
-      const delta=last?Math.min(.12,(now-last)/1000):.033;last=now;time+=delta;const ease=editing?0:1-Math.exp(-delta*3);px+=(tx-px)*ease;py+=(ty-py)*ease;
-      document.documentElement.style.setProperty("--float-x",`${(px*8).toFixed(2)}px`);document.documentElement.style.setProperty("--float-y",`${(py*5.4).toFixed(2)}px`);
-      document.documentElement.style.setProperty("--float-rx",`${(-py*.65).toFixed(2)}deg`);document.documentElement.style.setProperty("--float-ry",`${(px*.85).toFixed(2)}deg`);paint(false,delta);}
+      const elapsed = last ? (now - last) / 1000 : .033;
+      last = now;
+      time += Math.min(.32, elapsed);
+      paint(false, Math.min(.12, elapsed));
+    }
     frame=requestAnimationFrame(tick);
   }
-  function reconcile(){if(shouldDraw()){if(!frame){last=0;slowFrames=0;frame=requestAnimationFrame(tick);}}else{if(frame)cancelAnimationFrame(frame);frame=0;last=0;tx=ty=px=py=0;document.documentElement.style.setProperty("--float-x","0px");document.documentElement.style.setProperty("--float-y","0px");document.documentElement.style.setProperty("--float-rx","0deg");document.documentElement.style.setProperty("--float-ry","0deg");paint(true);}}
+  function reconcile(){
+    if(shouldDraw()){
+      if(!frame){last=0;slowFrames=0;frame=requestAnimationFrame(tick);}
+    }else{
+      if(frame)cancelAnimationFrame(frame);
+      frame=0;last=0;paint(true);
+    }
+  }
   function readCount(id){const text=$(id)?.textContent.trim()||"";return /^\d+$/.test(text)?Number(text):null;}
   function sync(){
     const pending=readCount("count-pending"),running=readCount("count-running"),active=$("active-run");
@@ -85,17 +92,11 @@ async function init(){
   const observer=new MutationObserver(sync);
   for(const id of ["count-pending","count-running"])if($(id))observer.observe($(id),{childList:true,characterData:true,subtree:true});
   if($("active-run"))observer.observe($("active-run"),{attributes:true,attributeFilter:["data-active-model","data-completed-rounds","data-total-rounds","hidden"]});
-  const pointer=event=>{if(compact||reduced.matches||!motion||!effects||document.querySelector("dialog[open]"))return;tx=clamp(event.clientX/Math.max(innerWidth,1)*2-1,-1,1);ty=clamp(event.clientY/Math.max(innerHeight,1)*2-1,-1,1);};
-  window.addEventListener("pointermove",pointer,{passive:true});
-  document.addEventListener("pointerleave",()=>{tx=ty=0;},{passive:true});
   for(const button of modeButtons)button.addEventListener("click",()=>{
     if(mode===button.dataset.sceneMode)return;
     setMode(button.dataset.sceneMode);
     save("zeeke.rain.mode",mode);
     paint(true);
-  });
-  glassButton.addEventListener("click",()=>{
-    glass=!glass;save("zeeke.rain.glass.v2",glass?"on":"off");applyEffects();paint(true);
   });
   effectsButton.addEventListener("click",()=>{
     effects=!effects;save("zeeke.rain.effects.v2",effects?"on":"off");applyEffects();resize();reconcile();
@@ -119,11 +120,11 @@ async function init(){
   // Keep the initial UI responsive and the fallback visible until the actual
   // GPU renderer has rendered a frame successfully.
   try{
-    const {WebGLWorld}=await import("./webgl-world.js?v=6");
+    const {WebGLWorld}=await import("./webgl-world.js?v=7");
     if(disposed)return;
     webgl=new WebGLWorld(root,compact,()=>{if(!disposed)useFallback();});
-    const {w,h}=dimensions();webgl.resize(w,h);webgl.setIntensity(intensity);webgl.glassEnabled=glass;webgl.setMode(mode);
-    if(effects)webgl.render(time,px,py,.033,true);
+    const {w,h}=dimensions();webgl.resize(w,h);webgl.setIntensity(intensity);webgl.setMode(mode);
+    if(effects)webgl.render(time,.033,true);
     world=webgl;fallbackCanvas.hidden=true;setBackend("webgl");
   }catch{useFallback();}
 }
