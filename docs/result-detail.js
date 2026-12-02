@@ -1,4 +1,4 @@
-import { openSpatial, closeSpatial, registerSpatial } from "./spatial-focus.js?v=5";
+import { openSpatial, closeSpatial, registerSpatial } from "./spatial-focus.js?v=6";
 const $ = (id) => document.getElementById(id);
 const MAX_BYTES = 32 * 1024 * 1024;
 const STATES = new Map([

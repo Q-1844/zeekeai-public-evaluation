@@ -1,12 +1,14 @@
 import * as THREE from "../vendor/three/three.module.min.js";
-import { createRainVolume, createRipples } from "./rain-volume.js?v=8";
-import { createWater } from "./water.js?v=8";
+import { createRainVolume, createRipples } from "./rain-volume.js?v=9";
+import { createWater } from "./water.js?v=9";
 import { createSky, createMist } from "./sky.js?v=8";
-import { createCurtainHaze, createCurtainSpray } from "./curtain-light.js?v=8";
-import { heartPosition } from "./curtain-data.js?v=8";
-import { WetGlass } from "./wet-glass.js?v=8";
+import { createCurtainHaze, createCurtainSpray } from "./curtain-light.js?v=9";
+import { heartPosition } from "./curtain-data.js?v=9";
+import { WetGlass } from "./wet-glass.js?v=10";
 import { PanelOptics } from "./panel-optics.js?v=8";
 import { clamp } from "./math.js?v=5";
+import { createCampfire, fireFlicker } from "./campfire.js?v=9";
+import { DEFAULT_PROJECTION, paintTextMask, viewSetup } from "./projection-mask.js?v=9";
 
 export class WebGLWorld {
   constructor(root, compact, onLost) {
@@ -28,8 +30,7 @@ export class WebGLWorld {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x080e16);
     this.camera = new THREE.PerspectiveCamera(42, 1, .08, 640);
-    this.camera.position.set(0, 5.8, 18.6);
-    this.camera.lookAt(.45, 4.05, -12);
+
     const halfFloat = this.renderer.extensions.has("EXT_color_buffer_float");
     this.water = createWater(compact, halfFloat);
     this.glass = new WetGlass(compact, halfFloat);
@@ -38,7 +39,16 @@ export class WebGLWorld {
     this.glass.scene.add(this.optics.mesh);
     this.wide = this.makeWide();
     this.heart = this.makeHeart();
-    this.scene.add(this.sky.mesh, this.water.mesh, this.wide.group, this.heart.group);
+    this.fire = createCampfire(compact);
+    this.maskCanvas = document.createElement("canvas");
+    this.maskCanvas.width = 768;
+    this.maskCanvas.height = 192;
+    this.mask = new THREE.CanvasTexture(this.maskCanvas);
+    this.mask.generateMipmaps = false;
+    this.mask.minFilter = THREE.LinearFilter;
+    this.heart.rain.material.uniforms.uLightMask.value = this.mask;
+    this.scene.add(this.sky.mesh, this.water.mesh, this.wide.group, this.heart.group, this.fire.group);
+    this.setProjection(DEFAULT_PROJECTION);
     this.sky.material.uniforms.uCurtain.value = .80;
     this.glass.material.uniforms.uLight.value = .72;
 
@@ -68,16 +78,18 @@ export class WebGLWorld {
     volume.add(rain.mesh, ripples.mesh, spray.mesh);
     const group = new THREE.Group();
     group.add(volume, haze.mesh);
-    return { group, parts: [rain, ripples, spray, haze] };
+    return { group, rain, parts: [rain, ripples, spray, haze] };
   }
 
   resize(width, height) {
     this.viewport = { width, height };
     this.camera.aspect = width / Math.max(1, height);
-    const portrait = width / height < 1;
-    this.camera.fov = portrait ? 54 : 42;
-    this.camera.position.z = portrait ? 18.6 + Math.min(12, (height / width - 1) * 12) : 18.6;
-    this.camera.lookAt(.45, 4.05, -12);
+    const view = viewSetup(width, height);
+    this.camera.fov = view.fov;
+    this.camera.position.set(0, view.height, view.distance);
+    this.camera.lookAt(.45, view.aim, -12);
+    this.fire.group.position.set(view.fire[0], 0, view.fire[1]);
+    this.water.material.uniforms.uFirePosition.value.set(...view.fire);
     this.camera.updateProjectionMatrix();
     const ratio = Math.min(devicePixelRatio || 1, this.compact ? 1 : 1.3, Math.sqrt(1530000 / (width * height))) * this.renderScale;
     this.renderer.setPixelRatio(ratio);
@@ -99,11 +111,26 @@ export class WebGLWorld {
     this[layer].group.visible = strength > 0;
   }
 
+  setProjection(settings) {
+    const light = this.heart.rain.material.uniforms;
+    light.uLightSize.value = settings.size;
+    light.uLightMode.value = ["heart", "half", "text"].indexOf(settings.shape);
+    this.water.material.uniforms.uLightSize.value = settings.size;
+    this.fire.group.visible = settings.fire;
+    if (settings.shape === "text" && this.maskText !== settings.text) {
+      this.maskText = settings.text;
+      paintTextMask(this.maskCanvas, settings.text);
+      this.mask.needsUpdate = true;
+    }
+  }
+
   render(time, delta = .033, instant = false) {
     const water = this.water.material.uniforms;
     water.uTime.value = time;
     water.uIntensity.value = this.intensity.wide;
     water.uHeart.value = this.intensity.heart;
+    water.uFire.value = this.fire.group.visible ? fireFlicker(time) : 0;
+    if (this.fire.group.visible) this.fire.update(time, this.renderer.getPixelRatio());
     for (const layer of ["wide", "heart"]) {
       const { group, parts } = this[layer];
       if (!group.visible) continue;
@@ -117,11 +144,18 @@ export class WebGLWorld {
     this.glass.render(this.renderer, this.scene, this.camera, instant ? 0 : delta, 1.04);
   }
 
+  renderOptics(delta = 0) {
+    this.optics.update(this.viewport, this.glass.target);
+    this.glass.compose(this.renderer, delta, 1.04);
+  }
+
   dispose() {
     for (const weather of [this.wide, this.heart]) {
       if (!weather) continue;
       for (const part of weather.parts) part.dispose();
     }
+    this.fire.dispose();
+    this.mask.dispose();
     this.water.dispose();
     this.sky.dispose();
     this.optics.dispose();

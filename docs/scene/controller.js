@@ -1,10 +1,12 @@
-import { FallbackWorld } from "./fallback-world.js?v=8";
+import { FallbackWorld } from "./fallback-world.js?v=9";
 import { createAtmosphereAudio } from "./audio.js?v=4";
 import { clamp } from "./math.js?v=4";
+import { projectionSettings } from "./projection-mask.js?v=9";
 
 const $=id=>document.getElementById(id);
 const root=$("rain-world"),fallbackCanvas=$("rain-fallback"),motionButton=$("scene-motion"),soundButton=$("scene-sound"),focusButton=$("scene-focus");
 const effectsButton=$("scene-effects");
+const shapeControl=$("light-shape"), sizeControl=$("light-size"), messageControl=$("light-message"), fireControl=$("scene-fire");
 const sliders=[...document.querySelectorAll("[data-rain-layer]")];
 const reduced=matchMedia("(prefers-reduced-motion: reduce)");
 const read=k=>{try{return localStorage.getItem(k);}catch{return null;}};
@@ -16,6 +18,39 @@ async function init(){
   const compact=innerWidth<820||matchMedia("(pointer:coarse)").matches;
   const fallback=new FallbackWorld(fallbackCanvas,compact);let world=fallback,webgl=null;
   const audio=createAtmosphereAudio();audio.setMode("rain");
+  let projection=projectionSettings();
+  try{projection=projectionSettings(JSON.parse(read("zeeke.rain.projection")));}catch{}
+  shapeControl.value=projection.shape;
+  sizeControl.value=String(Math.round(projection.size*100));
+  messageControl.value=projection.text;
+  fireControl.checked=projection.fire;
+
+  function renderProjectionControls(){
+    const size=`${Math.round(projection.size*100)}%`;
+    sizeControl.parentElement.querySelector("output").value=size;
+    sizeControl.setAttribute("aria-valuetext",size);
+    $("light-message-field").hidden=projection.shape!=="text";
+    const label=projection.shape==="text"?"文字雨":projection.shape==="half"?"半心雨":"心形雨";
+    const slider=$("scene-heart");
+    slider.setAttribute("aria-label",label);
+    slider.parentElement.querySelector("span").textContent=label;
+  }
+  function updateProjection(){
+    projection=projectionSettings({
+      shape:shapeControl.value,size:Number(sizeControl.value)/100,
+      text:messageControl.value,fire:fireControl.checked
+    });
+    renderProjectionControls();
+    world.setProjection(projection);
+    save("zeeke.rain.projection",JSON.stringify(projection));
+    if(!shouldDraw())paint(true);
+  }
+  renderProjectionControls();
+  shapeControl.addEventListener("change",updateProjection);
+  sizeControl.addEventListener("input",updateProjection);
+  fireControl.addEventListener("change",updateProjection);
+  messageControl.addEventListener("input",event=>{if(!event.isComposing)updateProjection();});
+  messageControl.addEventListener("compositionend",updateProjection);
   const intensity={};
   const legacy=Number(read("zeeke.rain.intensity.v3"));
   const previous=legacy>=.22&&legacy<=1.2?legacy:null;
@@ -32,8 +67,8 @@ async function init(){
     if(layoutFrame||motion||!effects||world===fallback||document.hidden)return;
     layoutFrame=requestAnimationFrame(()=>{
       layoutFrame=0;
-      paint(true);
-      if(!motion&&document.querySelector("dialog.in-flight"))refreshOptics();
+      paint(true,0,true);
+      if(document.querySelector("dialog.in-flight"))refreshOptics();
     });
   }
   let effects=read("zeeke.rain.effects.v2")!=="off";
@@ -42,7 +77,7 @@ async function init(){
     document.body.dataset.rainEffects=effects?"on":"off";
     effectsButton.setAttribute("aria-pressed",String(effects));
     motionButton.disabled=!effects;
-    for(const slider of sliders)slider.disabled=!effects;
+    for(const control of [...sliders,shapeControl,sizeControl,messageControl,fireControl])control.disabled=!effects;
   }
   function dimensions(){return {w:Math.max(1,root.clientWidth||innerWidth),h:Math.max(1,root.clientHeight||innerHeight)};}
   function resize(){const {w,h}=dimensions();world.resize(w,h);paint(true);}
@@ -58,31 +93,38 @@ async function init(){
   }
   function renderMotion(){motionButton.setAttribute("aria-pressed",String(motion));motionButton.setAttribute("aria-label",motion?"暂停雨景动画":"播放雨景动画");motionButton.title=motion?"暂停雨景":"播放雨景";}
   function shouldDraw(){return !disposed&&effects&&motion&&!document.hidden;}
-  function paint(instant=false,delta=.033){
+  function paint(instant=false,delta=.033,opticsOnly=false){
     if(!effects||document.hidden)return;
-    try{world.render(time,delta,instant);}
+    try{
+      if(opticsOnly&&world===webgl)world.renderOptics(instant?0:delta);
+      else world.render(time,delta,instant);
+    }
     catch(err){if(world===webgl){console.warn("3D atmosphere unavailable; using the local compatibility renderer.");useFallback();}else{console.warn("Rain compatibility renderer unavailable.");motion=false;renderMotion();}}
   }
   function useFallback(){
     if(webgl){try{webgl.dispose();}catch{}webgl=null;}
     world=fallback;fallbackCanvas.hidden=false;setBackend("compatibility");
-    applyIntensity(world);const {w,h}=dimensions();world.resize(w,h);paint(true);
+    applyIntensity(world);world.setProjection(projection);const {w,h}=dimensions();world.resize(w,h);paint(true);
   }
   function tick(now){
     frame=0;if(!shouldDraw())return;
-    const editing=Boolean(document.querySelector("dialog[open]"));
-    const period=1000/(editing?18:compact?30:world===fallback?30:45);
+    const dialog=document.querySelector("dialog[open]");
+    const inFlight=dialog?.classList.contains("in-flight");
+    const tuning=$("scene-controls").querySelector("details[open]");
+    const period=1000/(inFlight?30:dialog?18:tuning?24:compact||world===fallback?30:45);
     if(!last||now-last>=period-1){
-      if(!editing&&world===webgl&&last&&webgl.renderScale>.60){
-        slowFrames=now-last>84?slowFrames+1:Math.max(0,slowFrames-1);
-        if(slowFrames>=7){
+      if(!inFlight&&world===webgl&&last&&webgl.renderScale>.60){
+        slowFrames=now-last>(dialog?100:72)?slowFrames+1:Math.max(0,slowFrames-1);
+        if(slowFrames>=5){
           const {w,h}=dimensions();webgl.reduceResolution(w,h);slowFrames=0;
         }
       }
       const elapsed = last ? (now - last) / 1000 : .033;
       last = now;
       time += Math.min(.32, elapsed);
-      paint(false, Math.min(.12, elapsed));
+      // A flying dialog uses the last environment texture. Its continuous
+      // edge refraction only needs the lightweight window composition pass.
+      paint(false,Math.min(.12,elapsed),inFlight);
     }
     frame=requestAnimationFrame(tick);
   }
@@ -127,7 +169,14 @@ async function init(){
   soundButton.addEventListener("click",async()=>{const enabled=await audio.setEnabled(!audio.enabled);soundButton.setAttribute("aria-pressed",String(enabled));soundButton.setAttribute("aria-label",enabled?"关闭环境声音":"开启环境声音");});
   function setFocus(value){focused=value;document.body.classList.toggle("rain-focus",value);focusButton.setAttribute("aria-pressed",String(value));$("scene-focus-label").textContent=value?"返回工作台":"沉浸观雨";if(value)window.scrollTo({top:0,behavior:"instant"});refreshOptics();}
   focusButton.addEventListener("click",()=>setFocus(!focused));
-  document.addEventListener("keydown",event=>{if(event.key==="Escape"&&focused&&!document.querySelector("dialog[open]")){setFocus(false);}});
+  document.addEventListener("keydown",event=>{
+    if(event.key!=="Escape"||event.isComposing||document.querySelector("dialog[open]"))return;
+    const controls=shapeControl.closest("details");
+    if(controls.open&&controls.contains(document.activeElement)){
+      controls.open=false;
+      controls.querySelector("summary").focus({preventScroll:true});
+    }else if(focused)setFocus(false);
+  });
   document.addEventListener("visibilitychange",()=>{void audio.setVisible(!document.hidden);reconcile();});
   const resizeObserver=new ResizeObserver(resize);resizeObserver.observe(root);
   const panelObserver=new ResizeObserver(()=>{if(!motion)refreshOptics();});
@@ -143,14 +192,14 @@ async function init(){
     disposed=true;if(frame)cancelAnimationFrame(frame);if(layoutFrame)cancelAnimationFrame(layoutFrame);observer.disconnect();resizeObserver.disconnect();panelObserver.disconnect();dialogObserver.disconnect();void audio.setEnabled(false);try{webgl?.dispose();}catch{}
   });
   window.addEventListener("pageshow",event=>{if(event.persisted){void audio.setVisible(!document.hidden);resize();reconcile();}});
-  setBackend("loading");sync();renderMotion();applyIntensity(world);resize();reconcile();
+  setBackend("loading");sync();renderMotion();applyIntensity(world);world.setProjection(projection);resize();reconcile();
   // Keep the initial UI responsive and the fallback visible until the actual
   // GPU renderer has rendered a frame successfully.
   try{
-    const {WebGLWorld}=await import("./webgl-world.js?v=8");
+    const {WebGLWorld}=await import("./webgl-world.js?v=10");
     if(disposed)return;
     webgl=new WebGLWorld(root,compact,()=>{if(!disposed)useFallback();});
-    const {w,h}=dimensions();webgl.resize(w,h);applyIntensity(webgl);
+    const {w,h}=dimensions();webgl.resize(w,h);applyIntensity(webgl);webgl.setProjection(projection);
     if(effects)webgl.render(time,.033,true);
     world=webgl;fallbackCanvas.hidden=true;setBackend("webgl");
   }catch(err){console.warn("3D atmosphere could not start; using the local compatibility renderer.",err);useFallback();}

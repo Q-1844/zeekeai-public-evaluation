@@ -1,6 +1,6 @@
 import * as THREE from "../vendor/three/three.module.min.js";
 import { makeRainData, rippleData } from "./rain-data.js?v=8";
-import { HEART_LIGHT, makeCurtainData } from "./curtain-data.js?v=8";
+import { HEART_LIGHT, makeCurtainData } from "./curtain-data.js?v=9";
 
 // A camera-facing ribbon uses a real three-dimensional position, not a
 // screen-space line. The fixed instanced buffer is evaluated entirely on GPU.
@@ -121,7 +121,7 @@ export function createRainVolume(compact, curtain = false, data = curtain ? make
   g.setAttribute("aAppearance",new THREE.InstancedBufferAttribute(data.appearance,2));
   g.instanceCount=data.count;
   const material=new THREE.ShaderMaterial({
-    uniforms:{uTime:{value:0},uIntensity:{value:.85},uCurtain:{value:Number(curtain)},uSilver:{value:new THREE.Color(0x9bb8ca)},uHighlight:{value:new THREE.Color(0xe8f5ff)}},
+    uniforms:{uTime:{value:0},uIntensity:{value:.85},uCurtain:{value:Number(curtain)},uLightSize:{value:1},uLightMode:{value:0},uLightMask:{value:null},uSilver:{value:new THREE.Color(0x9bb8ca)},uHighlight:{value:new THREE.Color(0xe8f5ff)}},
     vertexShader:RAIN_VERTEX,fragmentShader:RAIN_FRAGMENT,transparent:true,depthWrite:false,depthTest:true,side:THREE.DoubleSide,blending:THREE.AdditiveBlending
   });
   const mesh=new THREE.Mesh(g,material);mesh.frustumCulled=false;mesh.renderOrder=4;

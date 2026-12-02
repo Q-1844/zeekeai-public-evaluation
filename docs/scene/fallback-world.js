@@ -1,6 +1,7 @@
 import { makeRainData } from "./rain-data.js?v=8";
-import { heartLight, heartPosition, makeCurtainData } from "./curtain-data.js?v=8";
+import { heartLight, heartPosition, makeCurtainData } from "./curtain-data.js?v=9";
 import { clamp, seeded, TAU } from "./math.js?v=4";
+import { DEFAULT_PROJECTION, paintTextMask, viewSetup } from "./projection-mask.js?v=9";
 
 function sampleDrops(rain, count) {
   const random = seeded(90521);
@@ -23,6 +24,7 @@ export class FallbackWorld {
     this.ctx = canvas.getContext("2d", {alpha: false});
     this.compact = compact;
     this.intensity = { heart: 1.08, wide: .59 };
+    this.projection = DEFAULT_PROJECTION;
     this.wide = sampleDrops(makeRainData(true), compact ? 650 : 1200);
     this.heart = sampleDrops(makeCurtainData(false), compact ? 2550 : 4850);
     const random = seeded(29466);
@@ -45,16 +47,31 @@ export class FallbackWorld {
     this.intensity[layer] = clamp(value, 0, 1.2);
   }
 
+  setProjection(settings) {
+    this.projection = settings;
+    if (settings.shape === "text" && this.maskText !== settings.text) {
+      if (!this.maskCanvas) {
+        this.maskCanvas = document.createElement("canvas");
+        this.maskCanvas.width = 768;
+        this.maskCanvas.height = 192;
+      }
+      this.maskText = settings.text;
+      this.maskPixels = paintTextMask(this.maskCanvas, settings.text, true);
+    }
+  }
+
   render(time) {
     const { ctx, width, height } = this;
     if (!ctx || !width || !height) return;
-    const portrait = width / height < 1;
-    const fov = portrait ? 54 : 42;
-    const camera = portrait ? 18.6 + Math.min(12, (height / width - 1) * 12) : 18.6;
-    const focal = height / (2 * Math.tan(fov * Math.PI / 360));
+    const view = viewSetup(width, height);
+    const angle = Math.atan2(view.height - view.aim, view.distance + 12);
+    const sin = Math.sin(angle), cos = Math.cos(angle);
+    const focal = height / (2 * Math.tan(view.fov * Math.PI / 360));
     const project = (x, y, z) => {
-      const scale = focal / Math.max(1, camera - z);
-      return [width * .5 + (x - .45) * scale, height * .425 + (5.35 - y) * scale, scale];
+      const distance = view.distance - z;
+      const rise = y - view.height;
+      const scale = focal / Math.max(1, distance * cos - rise * sin);
+      return [width * .5 + (x - .45) * scale, height * .5 - (rise * cos + distance * sin) * scale, scale];
     };
     const [floorX, floorY, scale] = project(heartPosition[0], 0, heartPosition[1]);
     const sky = ctx.createLinearGradient(0, 0, 0, height);
@@ -80,6 +97,7 @@ export class FallbackWorld {
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = "screen";
     if (this.intensity.heart) this.paintRain(this.heart, time, project, true, this.intensity.heart);
+    if (this.projection.fire) this.paintFire(time, project(view.fire[0], 0, view.fire[1]));
     if (this.intensity.wide) this.paintRain(this.wide, time, project, false, this.intensity.wide);
 
     ctx.globalCompositeOperation = "source-over";
@@ -102,6 +120,8 @@ export class FallbackWorld {
   paintRain(drops, time, project, heart, strength) {
     const ctx = this.ctx;
     const layers = [[], [], [], [], []];
+    const reflected = [[], [], [], [], []];
+    const { size, shape } = this.projection;
     const slope = heart ? .003 : .039;
     const originX = heart ? heartPosition[0] : 0;
     const originZ = heart ? heartPosition[1] : 0;
@@ -119,9 +139,17 @@ export class FallbackWorld {
         const from = y + (tail - y) * n / steps;
         const next = y + (tail - y) * (n + 1) / steps;
         const end = project(x + next * slope, next, z);
-        const light = heart ? heartLight(drop.x, (from + next) / 2, drop.z) : .46 + drop.seed * .44;
+        const light = heart ? heartLight(drop.x, (from + next) / 2, drop.z, size, shape, this.maskPixels) : .46 + drop.seed * .44;
         const level = Math.min(4, Math.floor(light * 4.5 * (1 - n * .11)));
         layers[level].push([start, end]);
+        if (heart && level >= 1) {
+          const wave = Math.sin(from * 13 + z * .64 + time * 2.1) * 1.6;
+          const mirrorStart = project(x + from * slope, -from, z);
+          const mirrorEnd = project(x + next * slope, -next, z);
+          mirrorStart[0] += wave;
+          mirrorEnd[0] += wave;
+          reflected[level].push([mirrorStart, mirrorEnd]);
+        }
         start = end;
       }
       if (phase < .09 && drop.seed > .79) {
@@ -148,8 +176,53 @@ export class FallbackWorld {
         ctx.lineTo(end[0], end[1]);
       }
       ctx.stroke();
+      ctx.globalAlpha = strength * intensity[level] * .42;
+      ctx.beginPath();
+      for (const [start, end] of reflected[level]) {
+        ctx.moveTo(start[0], start[1]);
+        ctx.lineTo(end[0], end[1]);
+      }
+      ctx.stroke();
     }
     ctx.globalAlpha = 1;
+  }
+
+  paintFire(time, [x, y, scale]) {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+    const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 2.6);
+    glow.addColorStop(0, "#c9783e51");
+    glow.addColorStop(1, "#c9783e00");
+    ctx.save();
+    ctx.scale(1, .40);
+    ctx.fillStyle = glow;
+    ctx.fillRect(-2.6, -2.6, 5.2, 5.2);
+    ctx.restore();
+
+    for (const direction of [-1, 1]) {
+      ctx.save();
+      ctx.scale(1, direction);
+      ctx.globalAlpha = direction === 1 ? 1 : .39;
+      for (let i = 0; i < 6; i++) {
+        const tip = -1.28 - .72 * Math.sin(time * (4.1 + i * .27) + i * 1.27) ** 2 - i * .07;
+        const lean = .32 * Math.sin(time * 2.4 + i * 3.1) + .19;
+        const root = (i - 2.5) * .16;
+        const warm = ctx.createLinearGradient(0, -.12, 0, tip);
+        warm.addColorStop(0, i > 2 ? "#f4b878af" : "#e17d43af");
+        warm.addColorStop(.64, "#e8622c76");
+        warm.addColorStop(1, "#b1321500");
+        ctx.fillStyle = warm;
+        ctx.beginPath();
+        ctx.moveTo(root - .29, -.10);
+        ctx.bezierCurveTo(root - .6, tip * .57, root + lean, tip * .8, root + lean, tip);
+        ctx.bezierCurveTo(root + .38, tip * .68, root + .45, tip * .27, root + .26, -.12);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    ctx.restore();
   }
 
   dispose() {}

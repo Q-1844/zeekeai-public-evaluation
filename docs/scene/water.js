@@ -1,14 +1,14 @@
 import * as THREE from "../vendor/three/three.module.min.js";
 import { Reflector } from "../vendor/three/Reflector.js";
 import { SKY_LIGHT } from "./sky.js?v=8";
-import { CURTAIN_CONTACT } from "./curtain-data.js?v=8";
+import { CURTAIN_CONTACT } from "./curtain-data.js?v=9";
 
 /* The licensed upstream planar Reflector renders the actual scene from a
    mirrored camera. This material adds original, low-amplitude water motion
    instead of stretching an image or faking a reflection with a CSS gradient. */
 const WATER_SHADER={
   name:"ZeekeRainWater",
-  uniforms:{color:{value:null},tDiffuse:{value:null},textureMatrix:{value:null},uTime:{value:0},uIntensity:{value:.85},uHeart:{value:0}},
+  uniforms:{color:{value:null},tDiffuse:{value:null},textureMatrix:{value:null},uTime:{value:0},uIntensity:{value:.85},uHeart:{value:0},uLightSize:{value:1},uFire:{value:0},uFirePosition:{value:new THREE.Vector2()}},
   vertexShader:/* glsl */`
     uniform mat4 textureMatrix;
     varying vec4 vReflection;
@@ -25,6 +25,9 @@ const WATER_SHADER={
     uniform float uTime;
     uniform float uIntensity;
     uniform float uHeart;
+    uniform float uLightSize;
+    uniform float uFire;
+    uniform vec2 uFirePosition;
     varying vec4 vReflection;
     varying vec3 vWorld;
     ${SKY_LIGHT}
@@ -32,40 +35,40 @@ const WATER_SHADER={
     float hash(vec2 n){return fract(sin(dot(n,vec2(127.1,311.7)))*43758.5453);}
     void main(){
       vec2 p=vWorld.xz;
-      float a=sin(p.x*.64+p.y*1.13+uTime*1.45);
-      float b=cos(p.x*1.62-p.y*.76-uTime*1.83);
+      float a=sin(p.x*.61+p.y*1.54+uTime*1.46);
+      float b=cos(p.x*1.24-p.y*2.76-uTime*1.71);
       float c=sin(p.x*3.15+p.y*4.04+uTime*2.51);
-      vec2 d=vec2(a*.65+b*.28,b*.63+c*.16);
       float nearFade=clamp(1.0/(.2+length(cameraPosition-vWorld)*.08),0.0,1.0);
-      vec2 proj=vReflection.xy/max(.001,vReflection.w)+d*(.0012+.0026*uIntensity+.001*uHeart)*nearFade;
-      vec2 spread=vec2(.0021,.0030)*(.4+nearFade);
-      vec3 mirror=texture2D(tDiffuse,clamp(proj,vec2(.002),vec2(.998))).rgb*.58;
-      mirror+=texture2D(tDiffuse,clamp(proj+spread,vec2(.002),vec2(.998))).rgb*.21;
-      mirror+=texture2D(tDiffuse,clamp(proj-spread,vec2(.002),vec2(.998))).rgb*.21;
+      // Broken, mostly horizontal refraction bands leave the large-scale mirror image intact.
+      float swell=sin(p.y*.84+sin(p.x*.47)*.43+uTime*.87);
+      vec2 d=vec2(a*.48+b*.22,swell*.46+c*.12);
+      vec2 proj=vReflection.xy/max(.001,vReflection.w)+d*vec2(.0060,.0033)*(.40+nearFade*.57)*(.65+uIntensity*.54);
+      vec2 spread=vec2(.0026,.00055)*(.64+nearFade);
+      vec3 mirror=texture2D(tDiffuse,clamp(proj,vec2(.002),vec2(.998))).rgb*.66;
+      mirror+=texture2D(tDiffuse,clamp(proj+spread,vec2(.002),vec2(.998))).rgb*.17;
+      mirror+=texture2D(tDiffuse,clamp(proj-spread,vec2(.002),vec2(.998))).rgb*.17;
       vec3 view=normalize(cameraPosition-vWorld);
-      float fresnel=.28+.63*pow(1.0-max(view.y,0.0),2.5);
-      vec3 deep=color*(.75+.25*nearFade);
-      vec3 base=mix(deep,mirror,fresnel);
-      // Fleeting micro-facets on wet ground: a cell-based specular field,
-      // subdued enough that the explicit impact rings remain readable.
-      vec2 cell=floor(p*vec2(9.0,4.0));
+      float fresnel=.27+.62*pow(1.0-max(view.y,0.0),3.0);
+      vec3 deep=color*(.46+.16*nearFade);
+      vec3 base=mix(deep,mirror,fresnel)*(.91+.062*swell+.039*b);
+
+      vec2 cell=floor(p*vec2(7.0,6.0));
       float seed=hash(cell);
       float glint=pow(max(0.0,sin(seed*6.283+uTime*(.48+seed*.35))),28.0);
       glint*=pow(max(0.0,a*.42+b*.42+c*.16),2.0)*nearFade;
-      float moonPath=exp(-pow((p.x-5.0-p.y*.15)*.14,2.0));
-      base+=vec3(.19,.30,.37)*glint*moonPath*.11*uIntensity;
-      // Blend the grazing angles into the same sky used above the water.
-      // The planar camera clips at the interface, so its edge can be empty.
-      float pools=curtainContact(vec2(p.x+.13*nearFade*d.x,p.y-.07));
-      float moving=pow(max(0.0,.55+.25*a+.14*b+.10*c),2.0);
-      vec3 wet=vec3(.034,.039,.046)*pools*(.30+moving*.70)*uHeart;
-      vec3 spark=vec3(.15,.18,.22)*glint*pools*.14*uHeart;
-      // The surface catches the entire spill of the beam, with its footprint
-      // strongest where the continuous rain hits the water.
-      float nearFootprint=exp(-max(0.0,p.y+14.6)*.18);
-      base=mix(deep*.46,base*.47,nearFootprint)+wet+spark+mirror*.17*pools;
+      float key=p.x-5.0-p.y*.15;
+      float moonPath=exp(-key*key*.0196);
+      base+=vec3(.15,.22,.27)*glint*moonPath*.12*uIntensity;
+      float pools=curtainContact(vec2(p.x+.13*nearFade*d.x,p.y-.07),mix(1.0,uLightSize,.7));
+      float grain=.52+.22*a+.15*b+.11*c;
+      base+=vec3(.022,.026,.031)*pools*grain*uHeart;
+
+      vec2 fromFire=(p-uFirePosition)/vec2(2.0,2.7);
+      float ember=exp(-dot(fromFire,fromFire));
+      base+=vec3(.125,.044,.012)*ember*uFire*(.45+.55*grain);
+
       vec3 incidentSky=skyRadiance(vec3(-view.x,view.y,-view.z),.80);
-      base=mix(incidentSky,base,smoothstep(.034,.155,view.y));
+      base=mix(incidentSky,base,smoothstep(.022,.074,view.y));
       gl_FragColor=vec4(base,1.0);
       #include <colorspace_fragment>
     }
@@ -79,6 +82,6 @@ export function createWater(compact, halfFloat=false){
   mesh.rotation.x=-Math.PI/2;
   mesh.position.z=-16;mesh.renderOrder=0;
   return {mesh,material:mesh.material,
-    resize(width,height){const max=compact?480:1000,scale=compact ? .42 : .53;const w=Math.max(128,Math.round(Math.min(max,width*scale)));const h=Math.max(96,Math.round(w*height/Math.max(1,width)));mesh.getRenderTarget().setSize(w,h);},
+    resize(width,height){const max=compact?480:1000,scale=compact ? .56 : .65;const w=Math.max(128,Math.round(Math.min(max,width*scale)));const h=Math.max(96,Math.round(w*height/Math.max(1,width)));mesh.getRenderTarget().setSize(w,h);},
     dispose(){geometry.dispose();mesh.dispose();}};
 }

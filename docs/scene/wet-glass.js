@@ -166,11 +166,14 @@ export class WetGlass {
   }
 
   render(renderer, scene, camera, dt, intensity) {
-    if (dt > 0) this.step(dt, intensity);
     renderer.setRenderTarget(this.target);
     renderer.render(scene, camera);
     renderer.setRenderTarget(null);
+    this.compose(renderer, dt, intensity);
+  }
 
+  compose(renderer, dt, intensity) {
+    if (dt > 0) this.step(dt, intensity);
     let index = 0;
     const place = (x, y, radius, height, tilt, taper, opacity, polish) => {
       if (index === this.capacity) return;

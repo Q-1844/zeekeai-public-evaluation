@@ -27,7 +27,11 @@ class WorkbenchTests(unittest.TestCase):
             with playwright.chromium.launch(executable_path=browser_executable(), downloads_path=directory, args=args) as browser:
                 for width in (1440, 390):
                     with self.subTest(width=width):
-                        self.exercise(browser, width)
+                        try:
+                            self.exercise(browser, width)
+                        finally:
+                            for context in browser.contexts:
+                                context.close()
 
     def exercise(self, browser, width):
         page = browser.new_page(viewport={"width": width, "height": 850}, is_mobile=width == 390,
@@ -130,13 +134,48 @@ class WorkbenchTests(unittest.TestCase):
         expect(heart).to_have_value("120")
         expect(page.locator("[data-scene-mode]")).to_have_count(0)
         expect(page.locator("#scene-glass")).to_have_count(0)
+        projector = page.locator(".weather-light summary")
+        projector.click()
+        shape = page.get_by_label("灯光形状")
+        size = page.get_by_role("slider", name="灯光大小")
+        fire = page.get_by_role("checkbox", name="水边篝火")
+        expect(size).to_have_value("118")
+        size.press("End")
+        expect(size).to_have_attribute("aria-valuetext", "180%")
+        shape.select_option("half")
+        expect(page.get_by_role("slider", name="半心雨")).to_have_value("120")
+        shape.select_option("text")
+        message = page.locator("#light-message")
+        message.fill("今夜有雨")
+        expect(page.get_by_role("slider", name="文字雨")).to_have_value("120")
+        fire.check()
+        projector.click()
+        page.reload(wait_until="domcontentloaded")
+        projector.click()
+        expect(shape).to_have_value("text")
+        expect(size).to_have_value("180")
+        expect(message).to_have_value("今夜有雨")
+        expect(fire).to_be_checked()
+        fire.uncheck()
+        shape.select_option("heart")
+        projector.click()
         page.locator("#scene-effects").click()
         expect(page.locator("#rain-world")).to_be_hidden()
         expect(heart).to_be_disabled()
         expect(wide).to_be_disabled()
         page.locator("#scene-effects").click()
         expect(page.locator("#rain-world")).to_be_visible()
-        page.locator('.nav-item[data-station="queue"]').click()
+        queue_button = page.locator('.nav-item[data-station="queue"]')
+        closed_before_first_frame = queue_button.evaluate("""element => {
+            element.click();
+            const dialog = document.getElementById("station-dialog");
+            if (!dialog.open) return false;
+            dialog.dispatchEvent(new Event("cancel", {cancelable: true}));
+            return !dialog.open;
+        }""")
+        self.assertTrue(closed_before_first_frame)
+        expect(page.locator("#queue #queue-list")).to_contain_text("测试队列")
+        queue_button.click()
         expect(page.locator("#station-content #queue-list")).to_contain_text("测试队列")
         page.keyboard.press("Escape")
         expect(page.locator("#station-dialog")).to_be_hidden()

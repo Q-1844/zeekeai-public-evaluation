@@ -9,11 +9,11 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'">
   <title>ZEEKEAI · 雨中实验室</title>
   <link rel="stylesheet" href="./styles/tokens.css?v=12">
-  <link rel="stylesheet" href="./styles/workspace.css?v=12">
+  <link rel="stylesheet" href="./styles/workspace.css?v=13">
   <link rel="stylesheet" href="./styles/editor.css?v=12">
-  <script src="./dashboard.js?v=12" type="module"></script>
-  <script src="./task-form.js?v=6" type="module"></script>
-  <script src="./scene/controller.js?v=12" type="module"></script>
+  <script src="./dashboard.js?v=13" type="module"></script>
+  <script src="./task-form.js?v=7" type="module"></script>
+  <script src="./scene/controller.js?v=14" type="module"></script>
 </head>
 <body>
   <div id="rain-world" class="rain-world" aria-hidden="true" data-renderer="loading"><canvas id="rain-fallback" class="rain-fallback"></canvas></div>
@@ -63,6 +63,23 @@
             <label class="intensity-control"><span>心形雨</span><output for="scene-heart">108%</output><input id="scene-heart" data-rain-layer="heart" type="range" min="0" max="120" value="108" aria-label="心形雨"></label>
             <label class="intensity-control"><span>全景雨</span><output for="scene-wide">59%</output><input id="scene-wide" data-rain-layer="wide" type="range" min="0" max="120" value="59" aria-label="全景雨"></label>
           </div>
+          <details class="weather-light">
+            <summary>投影与篝火</summary>
+            <div class="light-controls">
+              <label class="light-choice" for="light-shape">灯光形状
+                <select id="light-shape">
+                  <option value="heart">整颗心</option>
+                  <option value="half">半颗心</option>
+                  <option value="text">投影文字</option>
+                </select>
+              </label>
+              <label class="intensity-control" for="light-size"><span>灯光大小</span><output for="light-size">118%</output><input id="light-size" type="range" min="70" max="180" value="118" aria-label="灯光大小"></label>
+              <label class="light-message" id="light-message-field" for="light-message" hidden>投影文字
+                <input id="light-message" type="text" value="雨中实验室" maxlength="16" autocomplete="off" spellcheck="false" placeholder="输入一行文字">
+              </label>
+              <label class="campfire-choice"><input id="scene-fire" type="checkbox"> 水边篝火</label>
+            </div>
+          </details>
           <div class="weather-control-head">
             <button type="button" id="scene-focus" class="scene-focus" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/></svg><span id="scene-focus-label">沉浸观雨</span></button>
             <span id="scene-engine" class="scene-engine">雨景加载中</span>

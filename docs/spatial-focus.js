@@ -141,6 +141,13 @@ export function closeSpatial(dialog) {
   const flight = flights.get(dialog);
   if (flight) {
     if (flight.closing) return;
+    // Reversing a pending animation at its first frame starts it at the far
+    // end of its timeline. Close immediately while the face is at its origin.
+    if ((flight.panel.currentTime ?? 0) <= 1) {
+      settle(dialog, flight);
+      dialog.close();
+      return;
+    }
     flight.closing = true;
     flight.panel.reverse();
     flight.skin?.reverse();

@@ -1,4 +1,4 @@
-import { createResultViewer } from "./result-detail.js?v=2";
+import { createResultViewer } from "./result-detail.js?v=3";
 
 const REPOSITORY = "Q-1844/zeekeai-public-evaluation";
 const GITHUB = `https://github.com/${REPOSITORY}`;

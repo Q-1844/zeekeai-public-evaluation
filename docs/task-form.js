@@ -1,6 +1,6 @@
-import { openSpatial, closeSpatial, registerSpatial } from "./spatial-focus.js?v=5";
+import { openSpatial, closeSpatial, registerSpatial } from "./spatial-focus.js?v=6";
 import { createConversationEditor, validPath } from "./conversation-editor.js?v=2";
-import { createPromptLibrary } from "./prompt-library.js?v=2";
+import { createPromptLibrary } from "./prompt-library.js?v=3";
 
 const REPOSITORY = "Q-1844/zeekeai-public-evaluation";
 const HOST = "https://q-1844.github.io";

@@ -6,6 +6,8 @@ import { createRainVolume, createRipples } from "../docs/scene/rain-volume.js";
 import { createWater } from "../docs/scene/water.js";
 import { createSky, createMist } from "../docs/scene/sky.js";
 import { WetGlass } from "../docs/scene/wet-glass.js";
+import { projectionSettings, textCoverage } from "../docs/scene/projection-mask.js";
+import { createCampfire, fireFlicker } from "../docs/scene/campfire.js";
 import { FallbackWorld } from "../docs/scene/fallback-world.js";
 
 for (const compact of [false,true]) {
@@ -38,6 +40,20 @@ for (const compact of [false,true]) {
   assert(impactX.some(x=>x<-6)&&impactX.some(x=>x>6));
   assert(heartLight(0,7,0)>.80&&heartLight(-4,10,0)>.80&&heartLight(4,10,0)>.80);
   assert(heartLight(0,10.9,0)<.15&&heartLight(7.8,8,0)<.15);
+  assert(heartLight(7.8,8,0,1.8)>.80);
+  assert(heartLight(-3,8,0,1.35,"half")>.80 && heartLight(3,8,0,1.35,"half")<.15);
+  const mask={width:1,height:1,data:new Uint8ClampedArray([255,255,255,255])};
+  assert.equal(textCoverage(mask,.5,.5),1);
+  assert.equal(textCoverage(mask,1,.5),0);
+  assert(heartLight(0,7,0,1,"text",mask)>1);
+  assert(heartLight(0,7,0,1,"text",null)<.15);
+  assert.deepEqual(projectionSettings({shape:"invalid",size:20,text:"  今夜有雨  ",fire:true}),
+    {shape:"heart",size:1.8,text:"今夜有雨",fire:true});
+  const fire=createCampfire(compact);
+  assert.equal(fire.group.visible,false);
+  fire.update(.6,.75);
+  assert(fireFlicker(.6) !== fireFlicker(0));
+  fire.dispose();
   for(const x of [-6,-4,-2,0,2,4,6]){
     assert(heartLight(x,2,0)>.12&&heartLight(x,2,0)<.25);
   }
@@ -81,7 +97,8 @@ for(const [w,h,compact] of [[1440,850,false],[390,844,true]]){
   renderer.setIntensity("wide",0);
   renderer.setIntensity("heart",.8);
   assert.deepEqual(renderer.intensity,{heart:.8,wide:0});
+  renderer.setProjection(projectionSettings({shape:"half",size:1.8,fire:true}));
   renderer.render(1.25);
 }
 assert(draws>100&&lines>100);
-console.log("Continuous world geometry, GPU instances, planar reflector, mobile limits and compatibility renderer passed.");
+console.log("Rain geometry, projection masks, campfire, planar reflector and compatibility renderer passed.");

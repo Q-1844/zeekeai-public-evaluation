@@ -1,4 +1,4 @@
-import { openSpatial, closeSpatial, registerSpatial } from "./spatial-focus.js?v=5";
+import { openSpatial, closeSpatial, registerSpatial } from "./spatial-focus.js?v=6";
 const KEY = "zeekeai.prompt-library.v1";
 const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_ENTRIES = 100;
