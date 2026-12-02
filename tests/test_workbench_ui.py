@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -96,9 +97,13 @@ class WorkbenchTests(unittest.TestCase):
         # The atmosphere is locally rendered and linked to the genuine status
         # fixture; theme and camera controls must never initiate evaluation.
         expect(page.locator("#scene-status")).to_contain_text("Gemini · 1/2 轮已确认")
-        page.locator('[data-atmosphere="stars"]').click()
-        expect(page.locator("#observatory")).to_have_attribute("data-scene", "stars")
-        page.locator('[data-atmosphere="rain"]').click()
+        expect(page.locator("#rain-world")).to_have_attribute("data-renderer", re.compile("^(webgl|compatibility)$"))
+        page.locator("#scene-intensity").fill("110")
+        expect(page.locator("#scene-intensity-label")).to_have_text("大雨")
+        page.locator("#scene-focus").click()
+        expect(page.locator("body")).to_have_class(re.compile("rain-focus"))
+        page.locator("#scene-focus").click()
+        expect(page.locator("body")).not_to_have_class(re.compile("rain-focus"))
         page.locator('[data-model="deepseek-v4.1-flash"]').click()
         expect(page.locator('[data-model="deepseek-v4.1-flash"]')).to_have_attribute("aria-pressed", "true")
         page.locator('[data-model="deepseek-v4.1-flash"]').click()

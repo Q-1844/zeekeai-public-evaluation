@@ -1,43 +1,50 @@
 import assert from "node:assert/strict";
-import { CHANNELS, makeProjection, makeParticles, closestChannel } from "../docs/studio-geometry.js";
-import { StudioRenderer } from "../docs/studio-renderer.js";
+import { makeRainData, rippleData } from "../docs/scene/rain-data.js";
+import { createRainVolume, createRipples } from "../docs/scene/rain-volume.js";
+import { createWater } from "../docs/scene/water.js";
+import { createSky, createMist } from "../docs/scene/sky.js";
+import { FallbackWorld } from "../docs/scene/fallback-world.js";
 
-const wide=makeParticles(false),small=makeParticles(true);
-assert.equal(wide.rain.length,1025);assert.equal(small.rain.length,475);
-assert.deepEqual(wide,makeParticles(false));
-for(const size of [[940,480],[360,330],[1280,530]]){
-  const [w,h]=size;
-  for(const yaw of [-.58,-.17,0,.58]){
-    const project=makeProjection(w,h,yaw,.12);
-    for(const [i,channel] of CHANNELS.entries()){
-      const p=project(channel.x,1.75,0);
-      assert(Number.isFinite(p.x)&&Number.isFinite(p.y)&&p.scale>0);
-      assert.equal(closestChannel(project,p.x,p.y,w,h),i);
-      const floor=project(channel.x,0,0),top=project(channel.x,5,0);
-      assert(floor.y>top.y,"vertical rain path should project upwards");
-      assert(floor.x>-15&&floor.x<w+15,"channel centers stay inside stage");
-    }
-  }
+for (const compact of [false,true]) {
+  const rain=makeRainData(compact), ripples=rippleData(rain,compact);
+  assert.equal(rain.count,compact?2350:6500);
+  assert.equal(rain.locations.length,rain.count*3);
+  assert.equal(rain.fall.length,rain.count*4);
+  assert.equal(rain.appearance.length,rain.count*2);
+  assert.deepEqual(rain,makeRainData(compact));
+  for (const array of [rain.locations,rain.fall,rain.appearance,ripples.locations,ripples.speeds])
+    assert(array.every(Number.isFinite));
+  const xs=rain.locations.filter((_,i)=>i%3===0), zs=rain.locations.filter((_,i)=>i%3===1);
+  assert(xs.some(x=>x<-20)&&xs.some(x=>x>20));
+  assert(zs.some(z=>z<-30)&&zs.some(z=>z>12));
+  const volume=createRainVolume(compact), impact=createRipples(volume.data,compact);
+  assert.equal(volume.mesh.geometry.instanceCount,rain.count);
+  assert.equal(impact.mesh.geometry.instanceCount,compact?165:420);
+  assert(volume.material.isShaderMaterial);
+  assert(volume.material.vertexShader.includes("modelViewMatrix"));
+  const water=createWater(compact);
+  assert.equal(water.mesh.rotation.x,-Math.PI/2);
+  assert(water.material.uniforms.tDiffuse);
+  water.resize(compact?390:1440,850);
+  assert(water.mesh.getRenderTarget().width<=1000);
+  const sky=createSky(), mist=createMist();
+  for(const part of [volume,impact,water,sky,mist])part.dispose();
 }
-let draws=0;
+
+let draws=0,lines=0;
 const grad={addColorStop(){}};
 const context=new Proxy({createRadialGradient:()=>grad,createLinearGradient:()=>grad,
-  stroke(){draws++;},fill(){draws++;},fillRect(){draws++;},resetTransform(){}},
+  stroke(){draws++;},fillRect(){draws++;},lineTo(x,y){assert(Number.isFinite(x)&&Number.isFinite(y));lines++;},
+  ellipse(x,y,r,ry){assert([x,y,r,ry].every(Number.isFinite));}},
   {get(target,key){return key in target?target[key]:()=>{};}});
-const canvas={};const renderer=new StudioRenderer(canvas,context);
-assert(renderer.resize(940,480,3));assert.equal(canvas.width,1410);assert.equal(canvas.height,720);
-assert.equal(renderer.resize(940,480,3),false);
-renderer.setSelected([CHANNELS[0].id,CHANNELS[3].id]);renderer.paint(0,0,true);
-assert.equal(renderer.power[0],1);assert.equal(renderer.power[3],1);assert.equal(renderer.power[1],.43);
-renderer.setHover(2);renderer.paint(.2,.2,false);assert(renderer.power[2]>.43);
-renderer.activeLane=1;renderer.progress=.375;renderer.paint(.2,0,true);assert.equal(renderer.power[1],.91);
-renderer.setCamera(9,-9);assert.equal(renderer.targetYaw,.58);assert.equal(renderer.targetTilt,-.22);
-for(const mode of ["rain","stars"]){
-  renderer.setMode(mode);
-  for(const t of [0,1.25,2.5,3.75,5])renderer.paint(t,.12,true);
+globalThis.devicePixelRatio=3;
+for(const [w,h,compact] of [[1440,850,false],[390,844,true]]){
+  const canvas={getContext:()=>context},renderer=new FallbackWorld(canvas,compact);
+  renderer.resize(w,h);
+  assert.equal(canvas.width,Math.round(w*(compact?1:1.25)));
+  for(const t of [0,1.25,2.5,3.75,5])renderer.render(t,.3,-.2);
+  renderer.setIntensity(4);assert.equal(renderer.intensity,1.2);
+  renderer.setIntensity(0);assert.equal(renderer.intensity,.22);
 }
-assert(draws>100);
-renderer.resetCamera();renderer.paint(5,0,true);assert(Math.abs(renderer.yaw+.17)<1e-9);
-assert(renderer.resize(360,330,3));assert.equal(canvas.width,432);assert(renderer.compact);
-renderer.paint(5.25,.25,true);
-console.log("Scene geometry, bounded rendering, camera transforms, channel hit mapping, selection transitions, mobile DPR and two modes passed.");
+assert(draws>100&&lines>100);
+console.log("Continuous world geometry, GPU instances, planar reflector, mobile limits and compatibility renderer passed.");

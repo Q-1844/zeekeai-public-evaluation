@@ -1,0 +1,126 @@
+import * as THREE from "../vendor/three/three.module.min.js";
+import { makeRainData, rippleData } from "./rain-data.js?v=3";
+
+// A camera-facing ribbon uses a real three-dimensional position, not a
+// screen-space line. The fixed instanced buffer is evaluated entirely on GPU.
+const RAIN_VERTEX = /* glsl */ `
+uniform float uTime;
+attribute vec3 aLocation;
+attribute vec4 aFall;
+attribute vec2 aAppearance;
+varying vec2 vUv;
+varying float vDensity;
+varying float vDepth;
+varying float vSeed;
+varying float vGround;
+void main(){
+  float phase=fract(aLocation.z+uTime*aFall.y);
+  float head=aFall.x*(1.0-phase);
+  float tail=min(aFall.x+.45,head+aFall.z);
+  float bend=.045*head+.075*sin(aAppearance.y*18.0+uTime*.8);
+  vec3 p0=vec3(aLocation.x+bend,head,aLocation.y);
+  vec3 p1=vec3(aLocation.x+bend+.045*(tail-head),tail,aLocation.y+.018*(tail-head));
+  vec4 a=modelViewMatrix*vec4(p0,1.0);
+  vec4 b=modelViewMatrix*vec4(p1,1.0);
+  vec2 diff=b.xy-a.xy;
+  vec2 axis=diff/max(length(diff),.0001);
+  vec2 right=vec2(axis.y,-axis.x);
+  vec4 mv=mix(a,b,uv.y);
+  float depth=max(1.0,-mv.z);
+  float width=max(aFall.w,depth*.0008)*(1.0-.32*uv.y);
+  mv.xy+=right*position.x*width;
+  vUv=uv;vDensity=aAppearance.x;vSeed=aAppearance.y;vDepth=depth;
+  vGround=1.0-smoothstep(0.0,1.5,head);
+  gl_Position=projectionMatrix*mv;
+}
+`;
+const RAIN_FRAGMENT = /* glsl */ `
+uniform float uTime;
+uniform float uIntensity;
+uniform vec3 uSilver;
+uniform vec3 uHighlight;
+varying vec2 vUv;
+varying float vDensity;
+varying float vDepth;
+varying float vSeed;
+varying float vGround;
+void main(){
+  float lateral=abs(vUv.x*2.0-1.0);
+  float core=pow(max(0.0,1.0-lateral),2.4);
+  float sheath=pow(max(0.0,1.0-lateral),.7)*.19;
+  float head=exp(-vUv.y*12.0);
+  float tail=pow(max(0.0,1.0-vUv.y),1.25);
+  float scintillation=.76+.24*sin(vSeed*62.0+uTime*3.0+vUv.y*10.0);
+  float fade=exp(-vDepth*.018)*smoothstep(1.0,3.6,vDepth);
+  float alpha=(core+sheath)*tail*vDensity*fade*uIntensity;
+  alpha*=.8+head*.38+vGround*.3;
+  vec3 pigment=mix(uSilver,uHighlight,clamp(head*.50+core*.26+vGround*.2,0.0,1.0));
+  gl_FragColor=vec4(pigment*scintillation,clamp(alpha,0.0,.82));
+  #include <colorspace_fragment>
+}
+`;
+
+function quad() {
+  const g=new THREE.InstancedBufferGeometry();
+  g.setAttribute("position",new THREE.Float32BufferAttribute([-0.5,0,0,.5,0,0,-.5,1,0,.5,1,0],3));
+  g.setAttribute("uv",new THREE.Float32BufferAttribute([0,0,1,0,0,1,1,1],2));
+  g.setIndex([0,1,2,2,1,3]);
+  return g;
+}
+
+export function createRainVolume(compact) {
+  const data=makeRainData(compact),g=quad();
+  g.setAttribute("aLocation",new THREE.InstancedBufferAttribute(data.locations,3));
+  g.setAttribute("aFall",new THREE.InstancedBufferAttribute(data.fall,4));
+  g.setAttribute("aAppearance",new THREE.InstancedBufferAttribute(data.appearance,2));
+  g.instanceCount=data.count;
+  const material=new THREE.ShaderMaterial({
+    uniforms:{uTime:{value:0},uIntensity:{value:.85},uSilver:{value:new THREE.Color(0x7899b1)},uHighlight:{value:new THREE.Color(0xe1f2ff)}},
+    vertexShader:RAIN_VERTEX,fragmentShader:RAIN_FRAGMENT,transparent:true,depthWrite:false,depthTest:true,side:THREE.DoubleSide,blending:THREE.AdditiveBlending
+  });
+  const mesh=new THREE.Mesh(g,material);mesh.frustumCulled=false;mesh.renderOrder=4;
+  return {mesh,material,data,dispose(){g.dispose();material.dispose();}};
+}
+
+const RIPPLE_VERTEX = /* glsl */ `
+uniform float uTime;
+attribute vec3 aLocation;
+attribute vec2 aSpeed;
+varying vec2 vUv;
+varying float vAge;
+varying float vDepth;
+varying float vScale;
+void main(){
+  float phase=fract(aLocation.z+uTime*aSpeed.x);
+  vAge=phase/.34;
+  float radius=(.12+.92*min(vAge,1.0))*aSpeed.y;
+  vec3 point=vec3(aLocation.x+(uv.x-.5)*radius*2.0,.016,aLocation.y+(uv.y-.5)*radius*2.0);
+  vec4 mv=modelViewMatrix*vec4(point,1.0);
+  vUv=uv;vDepth=max(0.0,-mv.z);vScale=aSpeed.y;
+  gl_Position=projectionMatrix*mv;
+}`;
+const RIPPLE_FRAGMENT = /* glsl */ `
+uniform float uIntensity;
+varying vec2 vUv;
+varying float vAge;
+varying float vDepth;
+varying float vScale;
+void main(){
+  float d=length((vUv-.5)*2.0);
+  float age=clamp(vAge,0.0,1.0);
+  float ring=exp(-pow((d-.78)*28.0,2.0));
+  float inner=exp(-pow((d-.46)*35.0,2.0))*.35;
+  float pin=exp(-d*d*120.0)*max(0.0,1.0-age*5.0);
+  float fade=(1.0-age)*(1.0-age)*exp(-vDepth*.022)*uIntensity;
+  gl_FragColor=vec4(.48,.67,.80,(ring+inner+pin)*fade*.32);
+  if(vAge>=1.0)discard;
+  #include <colorspace_fragment>
+}`;
+export function createRipples(rain,compact){
+  const data=rippleData(rain,compact),g=quad();
+  g.setAttribute("aLocation",new THREE.InstancedBufferAttribute(data.locations,3));
+  g.setAttribute("aSpeed",new THREE.InstancedBufferAttribute(data.speeds,2));g.instanceCount=data.count;
+  const material=new THREE.ShaderMaterial({uniforms:{uTime:{value:0},uIntensity:{value:.85}},vertexShader:RIPPLE_VERTEX,fragmentShader:RIPPLE_FRAGMENT,transparent:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending});
+  const mesh=new THREE.Mesh(g,material);mesh.frustumCulled=false;mesh.renderOrder=3;
+  return {mesh,material,dispose(){g.dispose();material.dispose();}};
+}

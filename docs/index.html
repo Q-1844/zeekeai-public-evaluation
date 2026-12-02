@@ -4,18 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <meta name="theme-color" content="#101a20">
+  <meta name="theme-color" content="#080e17">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data:; base-uri 'none'; form-action 'none'">
-  <title>ZEEKEAI · 实验观测台</title>
-  <link rel="stylesheet" href="./studio-tokens.css?v=2">
-  <link rel="stylesheet" href="./studio-layout.css?v=2">
-  <link rel="stylesheet" href="./studio-editor.css?v=2">
+  <title>ZEEKEAI · 雨中实验室</title>
+  <link rel="stylesheet" href="./styles/tokens.css?v=3">
+  <link rel="stylesheet" href="./styles/workspace.css?v=3">
+  <link rel="stylesheet" href="./styles/editor.css?v=3">
   <script src="./dashboard.js?v=10" type="module"></script>
   <script src="./task-form.js?v=5" type="module"></script>
-  <script src="./studio-atmosphere.js?v=2" type="module"></script>
+  <script src="./scene/controller.js?v=3" type="module"></script>
 </head>
 <body>
+  <div id="rain-world" class="rain-world" aria-hidden="true" data-renderer="loading"><canvas id="rain-fallback" class="rain-fallback"></canvas></div>
+  <div class="world-vignette" aria-hidden="true"></div>
   <a class="skip" href="#overview">跳到工作台</a>
   <header class="topbar">
     <div class="topbar-inner">
@@ -35,36 +37,11 @@
   </header>
 
   <main id="overview" class="workbench" tabindex="-1">
-    <div class="workbench-heading">
-      <div><h1>实验观测台</h1><p id="sync-status" role="status">正在读取 GitHub 记录</p></div>
-      <div class="record-counts" aria-label="任务与结果概况">
-        <a href="#queue"><span>待执行</span><strong id="count-pending">—</strong></a>
-        <a href="#progress"><span>运行中</span><strong id="count-running">—</strong></a>
-        <a href="#history"><span>已归档</span><strong id="count-results">—</strong></a>
-      </div>
-    </div>
-
-    <div class="studio-grid">
-      <section class="observatory" id="observatory" data-scene="rain" aria-labelledby="scene-title">
-        <div class="scene-stage" id="scene-stage">
-          <canvas id="atmosphere-canvas" aria-hidden="true"></canvas>
-          <div class="scene-vignette" aria-hidden="true"></div>
-          <div class="scene-heading">
-            <p class="scene-status"><i></i><span id="scene-status">正在读取运行状态</span></p>
-            <h2 id="scene-title">雨域</h2>
-            <p id="scene-caption" class="scene-caption">五条光束，五种视角。<br>在流动中开始一次实验。</p>
-          </div>
-          <div class="scene-toolbar">
-            <div class="scene-switch" role="group" aria-label="切换观测场景"><button type="button" data-atmosphere="rain" aria-pressed="true">雨域</button><button type="button" data-atmosphere="stars" aria-pressed="false">星流</button></div>
-            <button id="scene-motion" type="button" class="scene-tool" aria-pressed="true" aria-label="暂停场景动画" title="动画"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="pause-icon" d="M9 5v14M15 5v14"/><path class="play-icon" d="m9 5 11 7-11 7z"/></svg></button>
-            <button id="scene-sound" type="button" class="scene-tool" aria-pressed="false" aria-label="开启环境声音" title="环境声音"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h4l5 5V5l-5 5zM16 9a5 5 0 0 1 0 6M19 6a9 9 0 0 1 0 12"/><path class="sound-muted" d="M19 4 5 20"/></svg></button>
-            <button id="scene-reset" class="scene-tool" type="button" aria-label="复位观察视角" title="复位观察视角"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/><circle cx="12" cy="12" r="6"/></svg></button>
-            <button id="scene-fullscreen" class="scene-tool scene-fullscreen" type="button" aria-label="全屏观测" title="全屏观测"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="expand-icon" d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/><path class="collapse-icon" d="M9 4v5H4m11-5v5h5M9 20v-5H4m11 5v-5h5"/></svg></button>
-          </div>
-          <div class="scene-instruction"><span class="drag-mark" aria-hidden="true"></span><span>拖动观察视角</span><span class="scene-divider"></span><span>选择模型点亮通道</span></div>
-        </div>
+    <div class="floating-layout">
+      <section class="float-card experiment-card" aria-labelledby="experiment-heading">
+        <header class="card-heading"><div><h2 id="experiment-heading">发起实验</h2><p>一次想法，多个独立的视角。</p></div><span class="card-symbol" aria-hidden="true"><svg viewBox="0 0 28 28"><path d="M9 4h10m-8 0v8L5 22c-.6 1 .2 2 1.4 2h15c1.2 0 2-1 1.4-2l-5.8-10V4M9 18h10"/></svg></span></header>
         <div class="instrument-deck">
-          <header class="channel-header"><h3>实验通道</h3><span id="model-count" aria-live="polite">可多选</span></header>
+          <div class="channel-header"><h3>预选模型</h3><span id="model-count" aria-live="polite">可多选</span></div>
           <div id="model-choices" class="model-grid" role="group" aria-label="预选评测模型">
             <button type="button" class="model" data-model="gemini-4-argon" aria-pressed="false"><span class="model-glyph gemini" aria-hidden="true"><svg viewBox="0 0 28 28"><path d="M14 2c0 7-5 12-12 12 7 0 12 5 12 12 0-7 5-12 12-12C19 14 14 9 14 2z"/></svg></span><span><strong>Gemini</strong><small>gemini-4-argon</small></span><i class="channel-indicator" aria-hidden="true"></i></button>
             <button type="button" class="model" data-model="glm-5.3" aria-pressed="false"><span class="model-glyph glm" aria-hidden="true"><svg viewBox="0 0 28 28"><path d="M8 7h12v5h-8v7h8v-4h-4M8 7v14h12"/></svg></span><span><strong>GLM</strong><small>glm-5.3</small></span><i class="channel-indicator" aria-hidden="true"></i></button>
@@ -73,28 +50,35 @@
             <button type="button" class="model" data-model="deepseek-v4.1-flash" aria-pressed="false"><span class="model-glyph deepseek" aria-hidden="true"><svg viewBox="0 0 28 28"><path d="M3 15c5-2 6-8 13-7 3 .5 5 2 6 4l4-3-1 8c-3 4-10 7-16 3-2-1-4-3-6-5zM17 12h.1"/></svg></span><span><strong>DeepSeek</strong><small>deepseek-v4.1-flash</small></span><i class="channel-indicator" aria-hidden="true"></i></button>
           </div>
           <div class="deck-footer">
-            <p id="model-note">点选通道后，模型将带入任务编排。</p>
+            <p id="model-note">选中的模型会带入对话编排。</p>
             <div class="deck-actions"><a class="button subtle" id="upload-link" href="https://github.com/Q-1844/zeekeai-public-evaluation/upload/main/evaluation-inputs" target="_blank" rel="noreferrer">上传资料</a><a class="button dark" id="preset-link" data-new-task href="https://github.com/Q-1844/zeekeai-public-evaluation/issues/new?template=zeeke-evaluation.yml" target="_blank" rel="noreferrer">开始编排</a></div>
           </div>
         </div>
       </section>
 
+      <section class="weather-window" aria-labelledby="scene-title">
+        <div class="welcome"><p class="scene-status"><i></i><span id="scene-status">正在读取运行状态</span></p><h1 id="scene-title">雨中实验室</h1><p class="welcome-text">为每一次独立思考，留一点安静的空间。</p><p id="sync-status" role="status">正在读取 GitHub 记录</p></div>
+        <div class="weather-controls" id="scene-controls">
+          <div class="weather-control-head"><span id="scene-engine">雨景加载中</span><button type="button" id="scene-focus" class="scene-focus" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/></svg><span id="scene-focus-label">沉浸观雨</span></button></div>
+          <div class="weather-control-row"><label class="intensity-control" for="scene-intensity"><span>雨势 <strong id="scene-intensity-label">密雨</strong></span><input id="scene-intensity" type="range" min="22" max="120" value="85" aria-label="雨势"></label><div class="weather-icons"><button id="scene-motion" type="button" class="scene-tool" aria-pressed="true" aria-label="暂停雨景动画" title="暂停雨景"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="pause-icon" d="M9 5v14M15 5v14"/><path class="play-icon" d="m9 5 11 7-11 7z"/></svg></button><button id="scene-sound" type="button" class="scene-tool" aria-pressed="false" aria-label="开启环境声音" title="环境声音"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h4l5 5V5l-5 5zM16 9a5 5 0 0 1 0 6M19 6a9 9 0 0 1 0 12"/><path class="sound-muted" d="M19 4 5 20"/></svg></button></div></div>
+        </div>
+      </section>
+
       <aside class="research-log" aria-label="实验日志">
-        <div class="log-title"><h2>实验日志</h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM8 8h8M8 12h8M8 16h5"/></svg></div>
-        <section class="log-section" id="progress" aria-labelledby="progress-heading">
-          <header class="section-head"><h3 id="progress-heading">当前运行</h3><a class="text-link" href="https://github.com/Q-1844/zeekeai-public-evaluation/actions/workflows/evaluate.yml" target="_blank" rel="noreferrer">Actions</a></header>
+        <section class="float-card log-section" id="progress" aria-labelledby="progress-heading">
+          <header class="section-head"><div><span class="card-count" id="count-running">—</span><h2 id="progress-heading">正在运行</h2></div><a class="text-link" href="https://github.com/Q-1844/zeekeai-public-evaluation/actions/workflows/evaluate.yml" target="_blank" rel="noreferrer">Actions</a></header>
           <div id="active-run" class="active-run" hidden></div>
           <div id="run-list" class="list-view"><p class="data-message">正在读取运行…</p></div>
         </section>
-        <section class="log-section queue-section" id="queue" aria-labelledby="queue-heading">
-          <header class="section-head"><h3 id="queue-heading">待执行任务</h3><a class="text-link" href="https://github.com/Q-1844/zeekeai-public-evaluation/issues" target="_blank" rel="noreferrer">所有任务</a></header>
+        <section class="float-card log-section queue-section" id="queue" aria-labelledby="queue-heading">
+          <header class="section-head"><div><span class="card-count" id="count-pending">—</span><h2 id="queue-heading">待执行任务</h2></div><a class="text-link" href="https://github.com/Q-1844/zeekeai-public-evaluation/issues" target="_blank" rel="noreferrer">所有任务</a></header>
           <div id="queue-list" class="list-view"><p class="data-message">正在读取任务…</p></div>
         </section>
       </aside>
     </div>
 
-    <section class="archive" id="history" aria-labelledby="history-heading">
-      <header class="archive-heading"><div><h2 id="history-heading">实验档案</h2><p>查阅历次完整对话、响应耗时及点数。</p></div><div class="history-controls"><div class="segmented" role="group" aria-label="筛选结果"><button type="button" data-filter="all" aria-pressed="true">全部</button><button type="button" data-filter="live" aria-pressed="false">站点实测</button><button type="button" data-filter="fixture" aria-pressed="false">模拟</button></div><a class="text-link" href="https://github.com/Q-1844/zeekeai-public-evaluation/releases" target="_blank" rel="noreferrer">Releases</a></div></header>
+    <section class="archive float-card" id="history" aria-labelledby="history-heading">
+      <header class="archive-heading"><div><h2 id="history-heading">实验档案 <small id="count-results">—</small></h2><p>每次完整对话、响应耗时与点数。</p></div><div class="history-controls"><div class="segmented" role="group" aria-label="筛选结果"><button type="button" data-filter="all" aria-pressed="true">全部</button><button type="button" data-filter="live" aria-pressed="false">站点实测</button><button type="button" data-filter="fixture" aria-pressed="false">模拟</button></div><a class="text-link" href="https://github.com/Q-1844/zeekeai-public-evaluation/releases" target="_blank" rel="noreferrer">Releases</a></div></header>
       <div id="history-list"><p class="data-message">正在读取结果…</p></div>
     </section>
     <footer class="footer"><span><span class="status-dot"></span>提示词、参考文件及评测结果均为公开内容。</span><span><a href="https://github.com/Q-1844/zeekeai-public-evaluation" target="_blank" rel="noreferrer">GitHub</a><a href="https://github.com/Q-1844/zeekeai-public-evaluation#readme" target="_blank" rel="noreferrer">使用说明</a></span></footer>

@@ -1,11 +1,11 @@
 /* The composer is a real two-pane editing space: conversation index on the
    left, linear dialogue on the right, review and submit at the bottom. */
-.task-dialog { width: min(900px,calc(100% - 32px)); max-height: 92dvh; padding: 0; border: 1px solid #475f64; border-radius: 15px; background: #142126; color: var(--ink); overflow-y: auto; overscroll-behavior: contain; box-shadow: 0 22px 70px #020b1080; }
-.task-dialog::backdrop { background: #060f15d9; }
+.task-dialog { width: min(900px,calc(100% - 32px)); max-height: 92dvh; padding: 0; border: 1px solid #607b9290; border-radius: 15px; background: #101e2d; color: var(--ink); overflow-y: auto; overscroll-behavior: contain; box-shadow: 0 22px 70px #020711bb; }
+.task-dialog::backdrop { background: #040b14bc; }
 .task-dialog[open] { animation: reveal-workspace .18s cubic-bezier(.2,.8,.2,1); }
 @keyframes reveal-workspace { from { opacity: .65; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 .task-header,.task-footer { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 19px 27px; }
-.task-header { border-bottom: 1px solid var(--line); position: sticky; top: 0; background: #142126; z-index: 3; }
+.task-header { border-bottom: 1px solid var(--line); position: sticky; top: 0; background: #101e2d; z-index: 3; }
 .task-header h2 { font-size: 23px; letter-spacing: -.025em; font-weight: 640; }
 .task-header p { margin-top: 5px; font-size: 13px; color: var(--muted); line-height: 1.6; }
 .task-close { flex-shrink: 0; border: 1px solid #40575b; border-radius: 8px; width: 38px; height: 38px; line-height: 1; background: #223339; color: var(--ink); font-size: 25px; }
@@ -15,7 +15,7 @@
 #task-form { display: flex; flex-direction: column; min-height: 0; height: 100%; }
 .composer .task-header { flex-shrink: 0; }
 .composer-body { flex: 1; overflow-y: auto; padding: 22px 27px 20px; min-height: 0; scrollbar-gutter: stable; }
-.composer .task-footer { position: relative; flex-shrink: 0; background: #1b2b2f; border-top: 1px solid #405159; flex-wrap: wrap; padding-block: 13px; }
+.composer .task-footer { position: relative; flex-shrink: 0; background: #182b3c; border-top: 1px solid #405a6e; flex-wrap: wrap; padding-block: 13px; }
 .task-footer > div { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .composer-config { margin-bottom: 23px; padding-bottom: 22px; border-bottom: 1px solid var(--line); }
 .batch-settings { display: grid; grid-template-columns: minmax(0,1.3fr) minmax(0,1fr); gap: 12px; align-items: start; }
@@ -24,7 +24,7 @@
 .composer .batch-settings:not(:has(#task-time-field:not([hidden]))) { grid-template-columns: minmax(0,1.45fr) minmax(200px,1fr); }
 .task-field { display: grid; gap: 7px; color: #d4e0dc; font-size: 13px; font-weight: 620; min-width: 0; }
 .task-field small { color: var(--muted); font-weight: 400; font-size: 12px; }
-.task-field input,.task-field textarea,.task-field select,.task-auth textarea { width: 100%; min-width: 0; min-height: 42px; padding: 10px 12px; color: var(--ink); background: #0f1c22; border: 1px solid #3c5159; border-radius: 7px; font: inherit; font-size: 14px; font-weight: 440; line-height: 1.5; }
+.task-field input,.task-field textarea,.task-field select,.task-auth textarea { width: 100%; min-width: 0; min-height: 42px; padding: 10px 12px; color: var(--ink); background: #0a1624; border: 1px solid #40586e; border-radius: 7px; font: inherit; font-size: 14px; font-weight: 440; line-height: 1.5; }
 .task-field input::placeholder,.task-field textarea::placeholder,.task-auth textarea::placeholder { color: #a2b4b5; }
 .task-field textarea,.task-auth textarea { resize: vertical; line-height: 1.7; }
 .task-field input:focus,.task-field textarea:focus,.task-field select:focus { border-color: #9bc7c4; }
@@ -39,8 +39,8 @@
 .conversation-rail > p { color: var(--muted); font-size: 12px; line-height: 1.65; margin-top: 6px; }
 .conversation-rail #add-subtask { width: 100%; justify-content: flex-start; margin-top: 9px; background: transparent; border-style: dashed; }
 .subtask-tabs { display: flex; flex-direction: column; gap: 6px; margin-top: 18px; }
-.subtask-tab { position: relative; display: grid; grid-template-columns: 24px minmax(0,1fr); align-items: center; justify-content: start; gap: 3px 8px; width: 100%; min-height: 60px; text-align: left; line-height: 1.35; padding: 9px 8px; border-color: #2f444b !important; background: #1b2c31 !important; white-space: normal; }
-.subtask-tab[aria-pressed=true] { border-color: #96c6c1 !important; background: #294347 !important; }
+.subtask-tab { position: relative; display: grid; grid-template-columns: 24px minmax(0,1fr); align-items: center; justify-content: start; gap: 3px 8px; width: 100%; min-height: 60px; text-align: left; line-height: 1.35; padding: 9px 8px; border-color: #354c61 !important; background: #1a2c3d !important; white-space: normal; }
+.subtask-tab[aria-pressed=true] { border-color: #a1c9e4 !important; background: #29465c !important; }
 .subtask-tab-number { grid-row: 1/3; align-self: start; font-size: 12px; font-variant-numeric: tabular-nums; color: #9bb9b9; text-align: center; padding-top: 3px; }
 .subtask-tab-title { display: block; color: #e3ebe7; font-size: 13px; overflow-wrap: anywhere; }
 .subtask-tab-meta { grid-column: 2; color: #abc1c0; font-size: 11px; font-weight: 420; }
@@ -67,7 +67,7 @@
 .task-file-list button:hover { background: #2a4448; }
 .task-file-list p { color: var(--muted); font-size: 12px; padding: 8px; }
 .subtask-panel > .button { justify-self: start; margin-left: 30px; border-style: dashed; background: transparent; }
-.subtask-footer { display: flex; align-items: end; gap: 18px; padding: 16px; border: 1px solid #344e53; background: #203539; border-radius: 8px; }
+.subtask-footer { display: flex; align-items: end; gap: 18px; padding: 16px; border: 1px solid #3c566e; background: #20354b; border-radius: 8px; }
 .subtask-footer input { width: 100px; }
 .subtask-footer small { font-size: 12px; line-height: 1.6; color: #b8ceca; }
 .task-consent { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; font-weight: 460; line-height: 1.55; color: #c4d4d0; margin-top: 18px; padding-block: 6px; }
