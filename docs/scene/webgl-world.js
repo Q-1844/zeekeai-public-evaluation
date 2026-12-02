@@ -1,14 +1,14 @@
 import * as THREE from "../vendor/three/three.module.min.js";
-import { createRainVolume, createRipples } from "./rain-volume.js?v=9";
-import { createWater } from "./water.js?v=9";
+import { createRainVolume, createRipples } from "./rain-volume.js?v=10";
+import { createWater } from "./water.js?v=10";
 import { createSky, createMist } from "./sky.js?v=8";
-import { createCurtainHaze, createCurtainSpray } from "./curtain-light.js?v=9";
-import { heartPosition } from "./curtain-data.js?v=9";
+import { createCurtainHaze, createCurtainSpray } from "./curtain-light.js?v=10";
+import { heartPosition } from "./curtain-data.js?v=10";
 import { WetGlass } from "./wet-glass.js?v=10";
 import { PanelOptics } from "./panel-optics.js?v=8";
 import { clamp } from "./math.js?v=5";
 import { createCampfire, fireFlicker } from "./campfire.js?v=9";
-import { DEFAULT_PROJECTION, paintTextMask, viewSetup } from "./projection-mask.js?v=9";
+import { DEFAULT_PROJECTION, lightWeights, paintTextMask, viewSetup } from "./projection-mask.js?v=10";
 
 export class WebGLWorld {
   constructor(root, compact, onLost) {
@@ -114,7 +114,7 @@ export class WebGLWorld {
   setProjection(settings) {
     const light = this.heart.rain.material.uniforms;
     light.uLightSize.value = settings.size;
-    light.uLightMode.value = ["heart", "half", "text"].indexOf(settings.shape);
+    this.projectionWeights = lightWeights(settings.shape);
     this.water.material.uniforms.uLightSize.value = settings.size;
     this.fire.group.visible = settings.fire;
     if (settings.shape === "text" && this.maskText !== settings.text) {
@@ -124,7 +124,8 @@ export class WebGLWorld {
     }
   }
 
-  render(time, delta = .033, instant = false) {
+  render(time, delta = .033, instant = false, weights = this.projectionWeights) {
+    this.heart.rain.material.uniforms.uLightWeights.value = weights;
     const water = this.water.material.uniforms;
     water.uTime.value = time;
     water.uIntensity.value = this.intensity.wide;

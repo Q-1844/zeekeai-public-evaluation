@@ -1,5 +1,42 @@
 import { clamp } from "./math.js?v=4";
 
+export const LIGHT_SHAPES = ["heart", "half", "crescent", "ring", "spark", "ridge", "text"];
+export const LIGHT_TRANSITION_MS = 780;
+
+export function lightWeights(shape) {
+  const weights = new Float32Array(LIGHT_SHAPES.length);
+  weights[Math.max(0, LIGHT_SHAPES.indexOf(shape))] = 1;
+  return weights;
+}
+
+export class LightTransition {
+  constructor(shape) {
+    this.shape = shape;
+    this.to = lightWeights(shape);
+    this.from = this.to.slice();
+    this.current = this.to.slice();
+    this.started = -Infinity;
+  }
+
+  select(shape, now, instant = false) {
+    if (shape === this.shape && !instant) return;
+    this.from.set(this.sample(now));
+    this.to = lightWeights(shape);
+    this.shape = shape;
+    this.started = instant ? -Infinity : now;
+  }
+
+  sample(now) {
+    const elapsed = clamp((now - this.started) / LIGHT_TRANSITION_MS, 0, 1);
+    if (elapsed === 1) return this.to;
+    const eased = elapsed * elapsed * (3 - 2 * elapsed);
+    for (let i = 0; i < this.current.length; i++) {
+      this.current[i] = this.from[i] + (this.to[i] - this.from[i]) * eased;
+    }
+    return this.current;
+  }
+}
+
 export const DEFAULT_PROJECTION = { shape: "heart", size: 1.18, text: "雨中实验室", fire: false };
 export const lightWidth = 6.15;
 export const lightHeight = 3.7;
@@ -10,7 +47,7 @@ export function projectionSettings(value = {}) {
   value ??= {};
   const size = Number.isFinite(value.size) ? clamp(value.size, .70, 1.80) : DEFAULT_PROJECTION.size;
   return {
-    shape: ["half", "text"].includes(value.shape) ? value.shape : "heart",
+    shape: LIGHT_SHAPES.includes(value.shape) ? value.shape : "heart",
     size,
     text: typeof value.text === "string" ? Array.from(value.text.trim()).slice(0, 16).join("") : DEFAULT_PROJECTION.text,
     fire: value.fire === true

@@ -1,7 +1,7 @@
 import { makeRainData } from "./rain-data.js?v=8";
-import { heartLight, heartPosition, makeCurtainData } from "./curtain-data.js?v=9";
+import { projectedLight, heartPosition, makeCurtainData } from "./curtain-data.js?v=10";
 import { clamp, seeded, TAU } from "./math.js?v=4";
-import { DEFAULT_PROJECTION, paintTextMask, viewSetup } from "./projection-mask.js?v=9";
+import { DEFAULT_PROJECTION, LIGHT_SHAPES, lightWeights, paintTextMask, viewSetup } from "./projection-mask.js?v=10";
 
 function sampleDrops(rain, count) {
   const random = seeded(90521);
@@ -25,6 +25,7 @@ export class FallbackWorld {
     this.compact = compact;
     this.intensity = { heart: 1.08, wide: .59 };
     this.projection = DEFAULT_PROJECTION;
+    this.projectionWeights = lightWeights(DEFAULT_PROJECTION.shape);
     this.wide = sampleDrops(makeRainData(true), compact ? 650 : 1200);
     this.heart = sampleDrops(makeCurtainData(false), compact ? 2550 : 4850);
     const random = seeded(29466);
@@ -49,6 +50,7 @@ export class FallbackWorld {
 
   setProjection(settings) {
     this.projection = settings;
+    this.projectionWeights = lightWeights(settings.shape);
     if (settings.shape === "text" && this.maskText !== settings.text) {
       if (!this.maskCanvas) {
         this.maskCanvas = document.createElement("canvas");
@@ -60,7 +62,7 @@ export class FallbackWorld {
     }
   }
 
-  render(time) {
+  render(time, delta, instant, weights = this.projectionWeights) {
     const { ctx, width, height } = this;
     if (!ctx || !width || !height) return;
     const view = viewSetup(width, height);
@@ -96,9 +98,12 @@ export class FallbackWorld {
 
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = "screen";
-    if (this.intensity.heart) this.paintRain(this.heart, time, project, true, this.intensity.heart);
+    if (this.intensity.heart) {
+      const shapes = LIGHT_SHAPES.map((shape, index) => [shape, weights[index]]).filter(([, weight]) => weight > .0001);
+      this.paintRain(this.heart, time, project, this.intensity.heart, shapes);
+    }
     if (this.projection.fire) this.paintFire(time, project(view.fire[0], 0, view.fire[1]));
-    if (this.intensity.wide) this.paintRain(this.wide, time, project, false, this.intensity.wide);
+    if (this.intensity.wide) this.paintRain(this.wide, time, project, this.intensity.wide);
 
     ctx.globalCompositeOperation = "source-over";
     for (const bead of this.pane) {
@@ -117,11 +122,12 @@ export class FallbackWorld {
     }
   }
 
-  paintRain(drops, time, project, heart, strength) {
+  paintRain(drops, time, project, strength, shapes = null) {
+    const heart = shapes !== null;
     const ctx = this.ctx;
     const layers = [[], [], [], [], []];
     const reflected = [[], [], [], [], []];
-    const { size, shape } = this.projection;
+    const { size } = this.projection;
     const slope = heart ? .003 : .039;
     const originX = heart ? heartPosition[0] : 0;
     const originZ = heart ? heartPosition[1] : 0;
@@ -139,7 +145,7 @@ export class FallbackWorld {
         const from = y + (tail - y) * n / steps;
         const next = y + (tail - y) * (n + 1) / steps;
         const end = project(x + next * slope, next, z);
-        const light = heart ? heartLight(drop.x, (from + next) / 2, drop.z, size, shape, this.maskPixels) : .46 + drop.seed * .44;
+        const light = heart ? projectedLight(drop.x, (from + next) / 2, drop.z, size, shapes, this.maskPixels) : .46 + drop.seed * .44;
         const level = Math.min(4, Math.floor(light * 4.5 * (1 - n * .11)));
         layers[level].push([start, end]);
         if (heart && level >= 1) {
@@ -155,7 +161,7 @@ export class FallbackWorld {
       if (phase < .09 && drop.seed > .79) {
         const [floorX, floorY, scale] = project(x, 0, z);
         const radius = (.09 + phase * 13) * scale;
-        const light = heart ? heartLight(drop.x, 0, drop.z) : .38;
+        const light = heart ? projectedLight(drop.x, 0, drop.z, size, shapes, this.maskPixels) : .38;
         ctx.globalAlpha = strength * light * (1 - phase / .09) * .58;
         ctx.strokeStyle = "#aabdc8";
         ctx.lineWidth = .6;

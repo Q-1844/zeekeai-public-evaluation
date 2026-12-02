@@ -144,6 +144,10 @@ class WorkbenchTests(unittest.TestCase):
         expect(size).to_have_attribute("aria-valuetext", "180%")
         shape.select_option("half")
         expect(page.get_by_role("slider", name="半心雨")).to_have_value("120")
+        for value, name in (("crescent", "月牙雨"), ("ring", "环形雨"),
+                            ("spark", "星芒雨"), ("ridge", "山脊雨")):
+            shape.select_option(value)
+            expect(page.get_by_role("slider", name=name)).to_have_value("120")
         shape.select_option("text")
         message = page.locator("#light-message")
         message.fill("今夜有雨")

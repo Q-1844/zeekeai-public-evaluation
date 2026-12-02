@@ -1,15 +1,38 @@
 import assert from "node:assert/strict";
 import { makeRainData, rippleData } from "../docs/scene/rain-data.js";
-import { makeCurtainData, heartLight } from "../docs/scene/curtain-data.js";
+import { makeCurtainData, projectedLight } from "../docs/scene/curtain-data.js";
 import { createCurtainHaze, createCurtainSpray } from "../docs/scene/curtain-light.js";
 import { createRainVolume, createRipples } from "../docs/scene/rain-volume.js";
 import { createWater } from "../docs/scene/water.js";
 import { createSky, createMist } from "../docs/scene/sky.js";
 import { WetGlass } from "../docs/scene/wet-glass.js";
-import { projectionSettings, textCoverage } from "../docs/scene/projection-mask.js";
+import { LIGHT_SHAPES, LIGHT_TRANSITION_MS, LightTransition, lightWeights, projectionSettings, textCoverage } from "../docs/scene/projection-mask.js";
 import { createCampfire, fireFlicker } from "../docs/scene/campfire.js";
 import { FallbackWorld } from "../docs/scene/fallback-world.js";
 
+const heartLight = (x, y, z, size = 1, shape = "heart", mask) =>
+  projectedLight(x, y, z, size, [[shape, 1]], mask);
+const transition = new LightTransition("heart");
+transition.select("crescent", 0);
+const halfway = LIGHT_TRANSITION_MS / 2;
+const snapshot = transition.sample(halfway).slice();
+assert.equal(snapshot[LIGHT_SHAPES.indexOf("heart")], .5);
+assert.equal(snapshot[LIGHT_SHAPES.indexOf("crescent")], .5);
+transition.select("ring", halfway);
+assert.deepEqual(transition.sample(halfway), snapshot);
+assert.deepEqual(transition.sample(halfway + LIGHT_TRANSITION_MS), lightWeights("ring"));
+transition.select("text", halfway + LIGHT_TRANSITION_MS, true);
+assert.deepEqual(transition.sample(halfway + LIGHT_TRANSITION_MS), lightWeights("text"));
+
+for (const [shape, lit, dark] of [
+  ["crescent", [-4.6, 7.65], [0, 7.65]],
+  ["ring", [5.1, 7.65], [0, 7.65]],
+  ["spark", [0, 7.65], [3.5, 9.9]],
+  ["ridge", [-2, 9.4], [0, 11]]
+]) {
+  assert(heartLight(...lit, 0, 1, shape) > .70, shape);
+  assert(heartLight(...dark, 0, 1, shape) < .15, shape);
+}
 for (const compact of [false,true]) {
   const rain=makeRainData(compact), ripples=rippleData(rain,compact);
   assert.equal(rain.count,compact?2350:6500);

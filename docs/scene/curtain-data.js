@@ -1,5 +1,5 @@
-import { seeded } from "./math.js?v=4";
-import { halfOffset, lightCenter, lightHeight, lightWidth, textCoverage } from "./projection-mask.js?v=9";
+import { clamp, seeded } from "./math.js?v=4";
+import { LIGHT_SHAPES, halfOffset, lightCenter, lightHeight, lightWidth, textCoverage } from "./projection-mask.js?v=10";
 
 export const heartPosition = [1.05, -15.8];
 const width = lightWidth;
@@ -27,59 +27,123 @@ export function makeCurtainData(compact = false) {
   return { count, locations, fall, appearance };
 }
 
-// A fixed gobo lights part of a continuous rain volume. Local x/y are
-// projected onto the light's aperture. Drops keep falling below the aperture.
-export function heartLight(x, y, z, size = 1, mode = "heart", textPixels = null) {
-  const depth = (1 - z * .017) * size;
-  const localX = x - (mode === "half" ? halfOffset : 0);
-  const u = localX / (width * depth);
-  const vertical = (y - center + z * .045) / (height * depth);
-  const notch = Math.min(1, Math.max(0, (vertical - .42) / .57));
-  const v = vertical + .43 * Math.exp(-((u / .27) ** 2)) * notch * notch * (3 - 2 * notch);
+// Each projected outline exposes a signed edge field. The blend keeps common
+// areas lit and preserves fading details when two silhouettes barely overlap.
+function heartDistance(u, v) {
+  const notch = smooth(.42, .99, v);
+  v += .43 * Math.exp(-((u / .27) ** 2)) * notch;
   const a = u * u + v * v - 1;
-  const shape = a ** 3 - u * u * v ** 3;
-  const gradient = Math.hypot(6 * u * a * a - 2 * u * v ** 3, 6 * v * a * a - 3 * u * u * v * v);
-  const edge = Math.min(1, Math.max(0, (shape / Math.max(.12, gradient) + .062) / .11));
-  const pool = Math.exp(-((x / (6.6 + Math.max(0, 5.3 - y) * .22)) ** 4));
-  const spill = pool * Math.exp(-((z / 2.65) ** 2)) * (1 - Math.min(1, Math.max(0, (y - 4.2) / 3.4)));
-  const cut = 1 - Math.min(1, Math.max(0, (localX + .13) / .26));
-  const inkDepth = (1 - z * .026) * size;
-  const aperture = mode === "text"
-    ? textCoverage(textPixels, .5 + x / (19.4 * inkDepth), .5 + (y - center + z * .055) / (5.8 * inkDepth))
-    : (1 - edge * edge * (3 - 2 * edge)) * (mode === "half" ? cut : 1);
-  return .026 + aperture * (mode === "text" ? 1.42 : .93) + spill * .15;
+  const v3 = v ** 3;
+  const gradient = Math.hypot(6 * u * a * a - 2 * u * v3, 6 * v * a * a - 3 * u * u * v * v);
+  return (a ** 3 - u * u * v3) / Math.max(.12, gradient);
 }
 
-export const HEART_LIGHT = /* glsl */ `
+function smooth(low, high, value) {
+  const t = clamp((value - low) / (high - low), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+function shapeDistance(shape, u, v, localX) {
+  switch (shape) {
+    case "heart": return heartDistance(u, v);
+    case "half": return Math.max(heartDistance(u, v), localX / 6.15);
+    case "crescent":
+      return Math.max(Math.hypot(u + .10, v) - .94, .76 - Math.hypot(u - .34, v - .20));
+    case "ring":
+      return Math.abs(Math.hypot(u * .94, v * 1.05) - .79) - .125;
+    case "spark":
+      return (Math.abs(u * .99) ** .58 + Math.abs(v * .92) ** .58 - 1) * .70;
+    case "ridge": {
+      const crest = Math.max(.83 - Math.abs(u + .35) * 2.00, .48 - Math.abs(u - .52) * 1.83);
+      return Math.max((v - crest) * .57, -.64 - v, Math.abs(u) - 1.12);
+    }
+  }
+}
+
+export function projectedLight(x, y, z, size, shapes, textPixels) {
+  const depth = (1 - z * .017) * size;
+  const vertical = (y - center + z * .045) / (height * depth);
+  let edge = 0;
+  let coverage = 0;
+  let gain = .93;
+  for (const [shape, weight] of shapes) {
+    let distance;
+    if (shape === "text") {
+      const inkDepth = (1 - z * .026) * size;
+      const ink = textCoverage(textPixels, .5 + x / (19.4 * inkDepth), .5 + (y - center + z * .055) / (5.8 * inkDepth));
+      distance = .21 * (1 - 2 * ink);
+      gain += .49 * weight;
+    } else {
+      const localX = x - (shape === "half" ? halfOffset : 0);
+      distance = shapeDistance(shape, localX / (width * depth), vertical, localX);
+    }
+    edge += clamp(distance, -.21, .21) * weight;
+    coverage += (1 - smooth(-.058, .052, distance)) * weight;
+  }
+  const shaped = 1 - smooth(-.095, .080, edge);
+  const spill = Math.exp(-((x / (6.6 + Math.max(0, 5.3 - y) * .22)) ** 4) - (z / 2.65) ** 2)
+    * (1 - clamp((y - 4.2) / 3.4, 0, 1));
+  return .026 + (.64 * coverage + .36 * shaped) * gain + spill * .15;
+}
+
+const mode = shape => LIGHT_SHAPES.indexOf(shape);
+
+export const PROJECTION_LIGHT = /* glsl */ `
   uniform float uLightSize;
-  uniform int uLightMode;
+  uniform float uLightWeights[${LIGHT_SHAPES.length}];
   uniform sampler2D uLightMask;
 
-  float heartLight(vec3 point) {
-    float depth = (1.0 - point.z * .017) * uLightSize;
-    float localX = point.x - (uLightMode == 1 ? ${halfOffset} : 0.0);
-    vec2 uv = vec2(localX / ${width}, (point.y - ${center} + point.z * .045) / ${height}) / depth;
-    float notch = exp(-uv.x * uv.x / (.27 * .27)) * smoothstep(.42, .99, uv.y);
-    uv.y += .43 * notch;
-    float a = dot(uv, uv) - 1.0;
-    float v3 = uv.y * uv.y * uv.y;
-    float shape = a * a * a - uv.x * uv.x * v3;
-    vec2 gradient = 6.0 * uv * a * a
-      - vec2(2.0 * uv.x * v3, 3.0 * uv.x * uv.x * uv.y * uv.y);
-    float aperture = 1.0 - smoothstep(-.062, .048, shape / max(.12, length(gradient)));
-    if (uLightMode == 1) aperture *= 1.0 - smoothstep(-.13, .13, localX);
-    if (uLightMode == 2) {
-      float inkDepth = (1.0 - point.z * .026) * uLightSize;
-      vec2 ink = .5 + vec2(point.x / 19.4, (point.y - ${center} + point.z * .055) / 5.8) / inkDepth;
-      aperture = 0.0;
-      if (all(greaterThan(ink, vec2(0.0))) && all(lessThan(ink, vec2(1.0)))) {
-        aperture = texture2D(uLightMask, ink).a;
-      }
+  float heartDistance(vec2 p) {
+    float notch = exp(-p.x * p.x / (.27 * .27)) * smoothstep(.42, .99, p.y);
+    p.y += .43 * notch;
+    float a = dot(p, p) - 1.0;
+    float v3 = p.y * p.y * p.y;
+    vec2 gradient = 6.0 * p * a * a - vec2(2.0 * p.x * v3, 3.0 * p.x * p.x * p.y * p.y);
+    return (a * a * a - p.x * p.x * v3) / max(.12, length(gradient));
+  }
+
+  float shapeDistance(int shape, vec2 p, float localX) {
+    if (shape == ${mode("heart")}) return heartDistance(p);
+    if (shape == ${mode("half")}) return max(heartDistance(p), localX / 6.15);
+    if (shape == ${mode("crescent")}) {
+      return max(length(p + vec2(.10, 0)) - .94, .76 - length(p - vec2(.34, .20)));
     }
+    if (shape == ${mode("ring")}) return abs(length(p * vec2(.94, 1.05)) - .79) - .125;
+    if (shape == ${mode("spark")}) {
+      vec2 flare = pow(abs(p * vec2(.99, .92)), vec2(.58));
+      return (flare.x + flare.y - 1.0) * .70;
+    }
+    float crest = max(.83 - abs(p.x + .35) * 2.00, .48 - abs(p.x - .52) * 1.83);
+    return max(max((p.y - crest) * .57, -.64 - p.y), abs(p.x) - 1.12);
+  }
+
+  float projectedLight(vec3 point) {
+    float depth = (1.0 - point.z * .017) * uLightSize;
+    float vertical = (point.y - ${center} + point.z * .045) / (${height} * depth);
+    float edge = 0.0, coverage = 0.0, gain = .93;
+    for (int shape = 0; shape < ${LIGHT_SHAPES.length}; shape++) {
+      float weight = uLightWeights[shape];
+      if (weight <= .0001) continue;
+      float distance;
+      if (shape == ${mode("text")}) {
+        float inkDepth = (1.0 - point.z * .026) * uLightSize;
+        vec2 ink = .5 + vec2(point.x / 19.4, (point.y - ${center} + point.z * .055) / 5.8) / inkDepth;
+        float mask = 0.0;
+        if (all(greaterThan(ink, vec2(0))) && all(lessThan(ink, vec2(1)))) mask = texture2D(uLightMask, ink).a;
+        distance = .21 * (1.0 - 2.0 * mask);
+        gain += .49 * weight;
+      } else {
+        float localX = point.x - (shape == ${mode("half")} ? ${halfOffset} : 0.0);
+        distance = shapeDistance(shape, vec2(localX / (${width} * depth), vertical), localX);
+      }
+      edge += clamp(distance, -.21, .21) * weight;
+      coverage += (1.0 - smoothstep(-.058, .052, distance)) * weight;
+    }
+    float shaped = 1.0 - smoothstep(-.095, .080, edge);
     float pool = exp(-pow(abs(point.x) / (6.6 + max(0.0, 5.3 - point.y) * .22), 4.0));
     float spill = pool * exp(-point.z * point.z / (2.65 * 2.65))
       * (1.0 - clamp((point.y - 4.2) / 3.4, 0.0, 1.0));
-    return .026 + aperture * (uLightMode == 2 ? 1.42 : .93) + spill * .15;
+    return .026 + mix(coverage, shaped, .36) * gain + spill * .15;
   }
 `;
 

@@ -1,7 +1,7 @@
 import * as THREE from "../vendor/three/three.module.min.js";
 import { Reflector } from "../vendor/three/Reflector.js";
 import { SKY_LIGHT } from "./sky.js?v=8";
-import { CURTAIN_CONTACT } from "./curtain-data.js?v=9";
+import { CURTAIN_CONTACT } from "./curtain-data.js?v=10";
 
 /* The licensed upstream planar Reflector renders the actual scene from a
    mirrored camera. This material adds original, low-amplitude water motion

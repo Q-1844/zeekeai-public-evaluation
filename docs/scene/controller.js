@@ -1,13 +1,16 @@
-import { FallbackWorld } from "./fallback-world.js?v=9";
+import { FallbackWorld } from "./fallback-world.js?v=10";
 import { createAtmosphereAudio } from "./audio.js?v=4";
 import { clamp } from "./math.js?v=4";
-import { projectionSettings } from "./projection-mask.js?v=9";
+import { LightTransition, projectionSettings } from "./projection-mask.js?v=10";
 
 const $=id=>document.getElementById(id);
 const root=$("rain-world"),fallbackCanvas=$("rain-fallback"),motionButton=$("scene-motion"),soundButton=$("scene-sound"),focusButton=$("scene-focus");
 const effectsButton=$("scene-effects");
 const shapeControl=$("light-shape"), sizeControl=$("light-size"), messageControl=$("light-message"), fireControl=$("scene-fire");
 const sliders=[...document.querySelectorAll("[data-rain-layer]")];
+const projectionLabels={
+  heart:"心形雨",half:"半心雨",crescent:"月牙雨",ring:"环形雨",spark:"星芒雨",ridge:"山脊雨",text:"文字雨"
+};
 const reduced=matchMedia("(prefers-reduced-motion: reduce)");
 const read=k=>{try{return localStorage.getItem(k);}catch{return null;}};
 const save=(k,v)=>{try{localStorage.setItem(k,v);}catch{}};
@@ -20,6 +23,7 @@ async function init(){
   const audio=createAtmosphereAudio();audio.setMode("rain");
   let projection=projectionSettings();
   try{projection=projectionSettings(JSON.parse(read("zeeke.rain.projection")));}catch{}
+  const light=new LightTransition(projection.shape);
   shapeControl.value=projection.shape;
   sizeControl.value=String(Math.round(projection.size*100));
   messageControl.value=projection.text;
@@ -30,7 +34,7 @@ async function init(){
     sizeControl.parentElement.querySelector("output").value=size;
     sizeControl.setAttribute("aria-valuetext",size);
     $("light-message-field").hidden=projection.shape!=="text";
-    const label=projection.shape==="text"?"文字雨":projection.shape==="half"?"半心雨":"心形雨";
+    const label=projectionLabels[projection.shape];
     const slider=$("scene-heart");
     slider.setAttribute("aria-label",label);
     slider.parentElement.querySelector("span").textContent=label;
@@ -41,6 +45,7 @@ async function init(){
       text:messageControl.value,fire:fireControl.checked
     });
     renderProjectionControls();
+    light.select(projection.shape,performance.now(),!shouldDraw());
     world.setProjection(projection);
     save("zeeke.rain.projection",JSON.stringify(projection));
     if(!shouldDraw())paint(true);
@@ -97,7 +102,7 @@ async function init(){
     if(!effects||document.hidden)return;
     try{
       if(opticsOnly&&world===webgl)world.renderOptics(instant?0:delta);
-      else world.render(time,delta,instant);
+      else world.render(time,delta,instant,light.sample(performance.now()));
     }
     catch(err){if(world===webgl){console.warn("3D atmosphere unavailable; using the local compatibility renderer.");useFallback();}else{console.warn("Rain compatibility renderer unavailable.");motion=false;renderMotion();}}
   }
@@ -132,6 +137,7 @@ async function init(){
     if(shouldDraw()){
       if(!frame){last=0;slowFrames=0;frame=requestAnimationFrame(tick);}
     }else{
+      light.select(projection.shape,performance.now(),true);
       if(layoutFrame)cancelAnimationFrame(layoutFrame);
       layoutFrame=0;
       if(frame)cancelAnimationFrame(frame);
@@ -196,11 +202,11 @@ async function init(){
   // Keep the initial UI responsive and the fallback visible until the actual
   // GPU renderer has rendered a frame successfully.
   try{
-    const {WebGLWorld}=await import("./webgl-world.js?v=10");
+    const {WebGLWorld}=await import("./webgl-world.js?v=11");
     if(disposed)return;
     webgl=new WebGLWorld(root,compact,()=>{if(!disposed)useFallback();});
     const {w,h}=dimensions();webgl.resize(w,h);applyIntensity(webgl);webgl.setProjection(projection);
-    if(effects)webgl.render(time,.033,true);
+    if(effects)webgl.render(time,.033,true,light.sample(performance.now()));
     world=webgl;fallbackCanvas.hidden=true;setBackend("webgl");
   }catch(err){console.warn("3D atmosphere could not start; using the local compatibility renderer.",err);useFallback();}
 }

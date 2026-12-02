@@ -1,5 +1,5 @@
 import * as THREE from "../vendor/three/three.module.min.js";
-import { heartPosition } from "./curtain-data.js?v=9";
+import { heartPosition } from "./curtain-data.js?v=10";
 import { seeded, TAU } from "./math.js?v=4";
 
 export function createCurtainHaze() {

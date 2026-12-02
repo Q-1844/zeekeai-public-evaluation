@@ -1,6 +1,7 @@
 import * as THREE from "../vendor/three/three.module.min.js";
 import { makeRainData, rippleData } from "./rain-data.js?v=8";
-import { HEART_LIGHT, makeCurtainData } from "./curtain-data.js?v=9";
+import { lightWeights } from "./projection-mask.js?v=10";
+import { PROJECTION_LIGHT, makeCurtainData } from "./curtain-data.js?v=10";
 
 // A camera-facing ribbon uses a real three-dimensional position, not a
 // screen-space line. The fixed instanced buffer is evaluated entirely on GPU.
@@ -65,7 +66,7 @@ varying float vGround;
 varying float vLight;
 varying vec3 vWorld;
 varying float vBead;
-${HEART_LIGHT}
+${PROJECTION_LIGHT}
 void main(){
   float lateral=abs(vUv.x*2.0-1.0);
   float core=pow(max(0.0,1.0-lateral),2.4);
@@ -97,7 +98,7 @@ void main(){
     float breaks=.29+.71*pow(.5+.5*sin(vUv.y*23.0+vSeed*51.0),1.7);
     float softHead=exp(-pow((vUv.y-.085)*9.5,2.0));
     float brightness=(taper*breaks*.53+softHead*.63)*filament*vDensity;
-    alpha=brightness*heartLight(vWorld)*fade*uIntensity*(.85+vGround*.35);
+    alpha=brightness*projectedLight(vWorld)*fade*uIntensity*(.85+vGround*.35);
     pigment=mix(vec3(.43,.47,.52),vec3(.79,.82,.86),softHead*.59+vGround*.20);
   }
   float density=smoothstep(vSeed*.77-.09,vSeed*.77+.13,uIntensity);
@@ -121,7 +122,7 @@ export function createRainVolume(compact, curtain = false, data = curtain ? make
   g.setAttribute("aAppearance",new THREE.InstancedBufferAttribute(data.appearance,2));
   g.instanceCount=data.count;
   const material=new THREE.ShaderMaterial({
-    uniforms:{uTime:{value:0},uIntensity:{value:.85},uCurtain:{value:Number(curtain)},uLightSize:{value:1},uLightMode:{value:0},uLightMask:{value:null},uSilver:{value:new THREE.Color(0x9bb8ca)},uHighlight:{value:new THREE.Color(0xe8f5ff)}},
+    uniforms:{uTime:{value:0},uIntensity:{value:.85},uCurtain:{value:Number(curtain)},uLightSize:{value:1},uLightWeights:{value:lightWeights("heart")},uLightMask:{value:null},uSilver:{value:new THREE.Color(0x9bb8ca)},uHighlight:{value:new THREE.Color(0xe8f5ff)}},
     vertexShader:RAIN_VERTEX,fragmentShader:RAIN_FRAGMENT,transparent:true,depthWrite:false,depthTest:true,side:THREE.DoubleSide,blending:THREE.AdditiveBlending
   });
   const mesh=new THREE.Mesh(g,material);mesh.frustumCulled=false;mesh.renderOrder=4;
