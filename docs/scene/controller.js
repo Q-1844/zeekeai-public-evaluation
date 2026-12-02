@@ -1,10 +1,11 @@
-import { FallbackWorld } from "./fallback-world.js?v=4";
+import { FallbackWorld } from "./fallback-world.js?v=6";
 import { createAtmosphereAudio } from "./audio.js?v=4";
 import { clamp } from "./math.js?v=4";
 
 const $=id=>document.getElementById(id);
 const root=$("rain-world"),fallbackCanvas=$("rain-fallback"),motionButton=$("scene-motion"),soundButton=$("scene-sound"),focusButton=$("scene-focus"),intensityInput=$("scene-intensity");
 const glassButton=$("scene-glass"),effectsButton=$("scene-effects");
+const modeButtons=[...document.querySelectorAll("[data-scene-mode]")];
 const reduced=matchMedia("(prefers-reduced-motion: reduce)");
 const read=k=>{try{return localStorage.getItem(k);}catch{return null;}};
 const save=(k,v)=>{try{localStorage.setItem(k,v);}catch{}};
@@ -19,6 +20,14 @@ async function init(){
   let intensity=Number.isFinite(saved)&&saved>=.22&&saved<=1.2?saved:.85;
   let motion=!reduced.matches&&read("zeeke.rain.motion.v3")!=="off",frame=0,last=0,time=0,px=0,py=0,tx=0,ty=0;
   let focused=false,disposed=false,slowFrames=0;
+  let mode=read("zeeke.rain.mode")==="wide"?"wide":"curtain";
+  function setMode(value){
+    mode=value;
+    root.dataset.mode=mode;
+    document.body.dataset.rainMode=mode;
+    for(const button of modeButtons)button.setAttribute("aria-pressed",String(button.dataset.sceneMode===mode));
+    world.setMode(mode);
+  }
   let effects=read("zeeke.rain.effects.v2")!=="off", glass=read("zeeke.rain.glass.v2")!=="off";
   function applyEffects(){
     root.hidden=!effects;
@@ -28,6 +37,7 @@ async function init(){
     glassButton.disabled=!webgl||!effects;
     motionButton.disabled=!effects;
     intensityInput.disabled=!effects;
+    for(const button of modeButtons)button.disabled=!effects;
     if(webgl)webgl.glassEnabled=glass;
   }
   function dimensions(){return {w:Math.max(1,root.clientWidth||innerWidth),h:Math.max(1,root.clientHeight||innerHeight)};}
@@ -44,7 +54,7 @@ async function init(){
   }
   function useFallback(){
     if(webgl){try{webgl.dispose();}catch{}webgl=null;}
-    world=fallback;fallbackCanvas.hidden=false;setBackend("compatibility");
+    world=fallback;setMode(mode);fallbackCanvas.hidden=false;setBackend("compatibility");
     world.setIntensity(intensity);const {w,h}=dimensions();world.resize(w,h);paint(true);
   }
   function tick(now){
@@ -78,6 +88,12 @@ async function init(){
   const pointer=event=>{if(compact||reduced.matches||!motion||!effects||document.querySelector("dialog[open]"))return;tx=clamp(event.clientX/Math.max(innerWidth,1)*2-1,-1,1);ty=clamp(event.clientY/Math.max(innerHeight,1)*2-1,-1,1);};
   window.addEventListener("pointermove",pointer,{passive:true});
   document.addEventListener("pointerleave",()=>{tx=ty=0;},{passive:true});
+  for(const button of modeButtons)button.addEventListener("click",()=>{
+    if(mode===button.dataset.sceneMode)return;
+    setMode(button.dataset.sceneMode);
+    save("zeeke.rain.mode",mode);
+    paint(true);
+  });
   glassButton.addEventListener("click",()=>{
     glass=!glass;save("zeeke.rain.glass.v2",glass?"on":"off");applyEffects();paint(true);
   });
@@ -99,14 +115,14 @@ async function init(){
     disposed=true;if(frame)cancelAnimationFrame(frame);observer.disconnect();resizeObserver.disconnect();void audio.setEnabled(false);try{webgl?.dispose();}catch{}
   });
   window.addEventListener("pageshow",event=>{if(event.persisted){void audio.setVisible(!document.hidden);resize();reconcile();}});
-  setBackend("loading");sync();renderMotion();intensityLabel();setIntensity(intensity);resize();reconcile();
+  setMode(mode);setBackend("loading");sync();renderMotion();intensityLabel();setIntensity(intensity);resize();reconcile();
   // Keep the initial UI responsive and the fallback visible until the actual
   // GPU renderer has rendered a frame successfully.
   try{
-    const {WebGLWorld}=await import("./webgl-world.js?v=5");
+    const {WebGLWorld}=await import("./webgl-world.js?v=6");
     if(disposed)return;
     webgl=new WebGLWorld(root,compact,()=>{if(!disposed)useFallback();});
-    const {w,h}=dimensions();webgl.resize(w,h);webgl.setIntensity(intensity);webgl.glassEnabled=glass;
+    const {w,h}=dimensions();webgl.resize(w,h);webgl.setIntensity(intensity);webgl.glassEnabled=glass;webgl.setMode(mode);
     if(effects)webgl.render(time,px,py,.033,true);
     world=webgl;fallbackCanvas.hidden=true;setBackend("webgl");
   }catch{useFallback();}

@@ -2,7 +2,7 @@ import * as THREE from "../vendor/three/three.module.min.js";
 
 // Use the same analytic sky for the visible sky and for the far water.
 export const SKY_LIGHT = /* glsl */ `
-  vec3 skyRadiance(vec3 d) {
+  vec3 skyRadiance(vec3 d, float curtain) {
     float horizon=exp(-abs(d.y+.025)*9.5);
     float front=clamp(-d.z,.05,1.0);
     float broad=exp(-pow((d.x-.20)*3.3,2.0))*horizon*front;
@@ -12,24 +12,27 @@ export const SKY_LIGHT = /* glsl */ `
     sky+=broad*vec3(.020,.039,.058)+axis*vec3(.021,.035,.048);
     sky+=farLamp*vec3(.017,.014,.010);
     float upperFade=1.0-smoothstep(.15,1.0,abs(d.y));
-    return sky*(.76+.24*upperFade);
+    vec3 dark = vec3(.0011,.00125,.00155) + vec3(.0015,.0020,.0025) * horizon * front;
+    return mix(sky*(.76+.24*upperFade), dark, curtain);
   }
 `;
 
 export function createSky(){
   const geometry=new THREE.SphereGeometry(98,36,24);
   const material=new THREE.ShaderMaterial({
+    uniforms:{uCurtain:{value:0}},
     vertexShader:`varying vec3 vWorld; void main(){vWorld=(modelMatrix*vec4(position,1.0)).xyz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
     fragmentShader:`
+      uniform float uCurtain;
       varying vec3 vWorld;
       ${SKY_LIGHT}
       void main(){
-        gl_FragColor=vec4(skyRadiance(normalize(vWorld-cameraPosition)),1.0);
+        gl_FragColor=vec4(skyRadiance(normalize(vWorld-cameraPosition),uCurtain),1.0);
         #include <colorspace_fragment>
       }`,side:THREE.BackSide,depthWrite:false,depthTest:false
   });
   const mesh=new THREE.Mesh(geometry,material);mesh.renderOrder=-10;mesh.frustumCulled=false;
-  return {mesh,dispose(){geometry.dispose();material.dispose();}};
+  return {mesh,material,dispose(){geometry.dispose();material.dispose();}};
 }
 
 export function createMist(){

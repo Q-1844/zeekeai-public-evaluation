@@ -1,10 +1,12 @@
 import * as THREE from "../vendor/three/three.module.min.js";
 import { makeRainData, rippleData } from "./rain-data.js?v=4";
+import { makeCurtainData } from "./curtain-data.js?v=6";
 
 // A camera-facing ribbon uses a real three-dimensional position, not a
 // screen-space line. The fixed instanced buffer is evaluated entirely on GPU.
 const RAIN_VERTEX = /* glsl */ `
 uniform float uTime;
+uniform float uCurtain;
 attribute vec3 aLocation;
 attribute vec4 aFall;
 attribute vec2 aAppearance;
@@ -14,13 +16,15 @@ varying float vDepth;
 varying float vSeed;
 varying float vGround;
 varying float vLight;
+varying float vHeight;
 void main(){
   float phase=fract(aLocation.z+uTime*aFall.y);
   float head=aFall.x*(1.0-phase);
   float tail=min(aFall.x+.45,head+aFall.z);
-  float bend=.045*head+.075*sin(aAppearance.y*18.0+uTime*.8);
+  float slope=mix(.045,.010,uCurtain);
+  float bend=slope*head+.075*sin(aAppearance.y*18.0+uTime*.8);
   vec3 p0=vec3(aLocation.x+bend,head,aLocation.y);
-  vec3 p1=vec3(aLocation.x+bend+.045*(tail-head),tail,aLocation.y+.018*(tail-head));
+  vec3 p1=vec3(aLocation.x+bend+slope*(tail-head),tail,aLocation.y+.018*(tail-head));
   vec4 a=modelViewMatrix*vec4(p0,1.0);
   vec4 b=modelViewMatrix*vec4(p1,1.0);
   vec2 diff=b.xy-a.xy;
@@ -28,11 +32,12 @@ void main(){
   vec2 right=vec2(axis.y,-axis.x);
   vec4 mv=mix(a,b,uv.y);
   float depth=max(1.0,-mv.z);
-  float width=max(aFall.w,depth*.00105)*(1.0-.32*uv.y);
+  float width=max(aFall.w,depth*mix(.00105,.00086,uCurtain))*(1.0-.32*uv.y);
   mv.xy+=right*position.x*width;
   vUv=uv;vDensity=aAppearance.x;vSeed=aAppearance.y;vDepth=depth;
   vGround=1.0-smoothstep(0.0,1.5,head);
   vec3 world=mix(p0,p1,uv.y);
+  vHeight=world.y/max(aFall.x,.1);
   float key=exp(-pow((world.x-4.7-world.z*.14)/8.7,2.0));
   float side=exp(-pow((world.x+15.0+world.z*.12)/6.2,2.0));
   vLight=(.41+.87*key+.20*side)*(.61+.39*exp(-world.y*.22));
@@ -42,6 +47,7 @@ void main(){
 const RAIN_FRAGMENT = /* glsl */ `
 uniform float uTime;
 uniform float uIntensity;
+uniform float uCurtain;
 uniform vec3 uSilver;
 uniform vec3 uHighlight;
 varying vec2 vUv;
@@ -50,6 +56,7 @@ varying float vDepth;
 varying float vSeed;
 varying float vGround;
 varying float vLight;
+varying float vHeight;
 void main(){
   float lateral=abs(vUv.x*2.0-1.0);
   float core=pow(max(0.0,1.0-lateral),2.4);
@@ -61,6 +68,16 @@ void main(){
   float alpha=(core+sheath)*tail*vDensity*fade*uIntensity;
   alpha*=(.92+head*.72+vGround*.61)*vLight;
   vec3 pigment=mix(uSilver,uHighlight,clamp(head*.50+core*.26+vGround*.2,0.0,1.0));
+  if(uCurtain>.5){
+    float filament=pow(max(0.0,1.0-lateral),1.35);
+    float taper=smoothstep(0.0,.055,vUv.y)*(1.0-smoothstep(.38,1.0,vUv.y));
+    float roofFade=1.0-smoothstep(.55,1.0,vHeight);
+    float breaks=.29+.71*pow(.5+.5*sin(vUv.y*23.0+vSeed*51.0),1.7);
+    float softHead=exp(-pow((vUv.y-.085)*9.5,2.0));
+    float brightness=(taper*breaks*.53+softHead*.63)*filament*vDensity;
+    alpha=brightness*roofFade*fade*uIntensity*(.77+vGround*.58);
+    pigment=mix(vec3(.43,.47,.52),vec3(.79,.82,.86),softHead*.59+vGround*.20);
+  }
   gl_FragColor=vec4(pigment*scintillation,clamp(alpha,0.0,.82));
   #include <colorspace_fragment>
 }
@@ -74,14 +91,14 @@ function quad() {
   return g;
 }
 
-export function createRainVolume(compact) {
-  const data=makeRainData(compact),g=quad();
+export function createRainVolume(compact, curtain = false) {
+  const data=curtain ? makeCurtainData(compact) : makeRainData(compact),g=quad();
   g.setAttribute("aLocation",new THREE.InstancedBufferAttribute(data.locations,3));
   g.setAttribute("aFall",new THREE.InstancedBufferAttribute(data.fall,4));
   g.setAttribute("aAppearance",new THREE.InstancedBufferAttribute(data.appearance,2));
   g.instanceCount=data.count;
   const material=new THREE.ShaderMaterial({
-    uniforms:{uTime:{value:0},uIntensity:{value:.85},uSilver:{value:new THREE.Color(0x9bb8ca)},uHighlight:{value:new THREE.Color(0xe8f5ff)}},
+    uniforms:{uTime:{value:0},uIntensity:{value:.85},uCurtain:{value:Number(curtain)},uSilver:{value:new THREE.Color(0x9bb8ca)},uHighlight:{value:new THREE.Color(0xe8f5ff)}},
     vertexShader:RAIN_VERTEX,fragmentShader:RAIN_FRAGMENT,transparent:true,depthWrite:false,depthTest:true,side:THREE.DoubleSide,blending:THREE.AdditiveBlending
   });
   const mesh=new THREE.Mesh(g,material);mesh.frustumCulled=false;mesh.renderOrder=4;
@@ -90,6 +107,7 @@ export function createRainVolume(compact) {
 
 const RIPPLE_VERTEX = /* glsl */ `
 uniform float uTime;
+uniform float uCurtain;
 attribute vec3 aLocation;
 attribute vec2 aSpeed;
 attribute float aImpactSeed;
@@ -100,8 +118,8 @@ varying float vScale;
 void main(){
   float phase=fract(aLocation.z+uTime*aSpeed.x);
   float since=phase/aSpeed.x;
-  vAge=since/1.28;
-  float radius=(.10+1.26*min(vAge,1.0))*aSpeed.y;
+  vAge=since/mix(1.28,.76,uCurtain);
+  float radius=(.10+mix(1.26,.47,uCurtain)*min(vAge,1.0))*aSpeed.y;
   float impactTime=uTime-since;
   float impactX=aLocation.x+.075*sin(aImpactSeed*18.0+impactTime*.8);
   vec3 point=vec3(impactX+(uv.x-.5)*radius*2.0,.019,aLocation.y+(uv.y-.5)*radius*2.0);
@@ -111,6 +129,7 @@ void main(){
 }`;
 const RIPPLE_FRAGMENT = /* glsl */ `
 uniform float uIntensity;
+uniform float uCurtain;
 varying vec2 vUv;
 varying float vAge;
 varying float vDepth;
@@ -122,16 +141,17 @@ void main(){
   float inner=exp(-pow((d-.48)*30.0,2.0))*smoothstep(.05,.3,age)*.53;
   float pin=exp(-d*d*120.0)*max(0.0,1.0-age*5.0);
   float fade=pow(1.0-age,1.55)*exp(-vDepth*.020)*uIntensity;
-  gl_FragColor=vec4(.48,.67,.80,(ring+inner+pin)*fade*.60);
+  vec3 tint=mix(vec3(.48,.67,.80),vec3(.66,.70,.75),uCurtain);
+  gl_FragColor=vec4(tint,(ring+inner+pin)*fade*mix(.60,.73,uCurtain));
   if(vAge>=1.0)discard;
   #include <colorspace_fragment>
 }`;
-export function createRipples(rain,compact){
+export function createRipples(rain,compact,curtain=false){
   const data=rippleData(rain,compact),g=quad();
   g.setAttribute("aLocation",new THREE.InstancedBufferAttribute(data.locations,3));
   g.setAttribute("aSpeed",new THREE.InstancedBufferAttribute(data.speeds,2));
   g.setAttribute("aImpactSeed",new THREE.InstancedBufferAttribute(data.seeds,1));g.instanceCount=data.count;
-  const material=new THREE.ShaderMaterial({uniforms:{uTime:{value:0},uIntensity:{value:.85}},vertexShader:RIPPLE_VERTEX,fragmentShader:RIPPLE_FRAGMENT,transparent:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending});
+  const material=new THREE.ShaderMaterial({uniforms:{uTime:{value:0},uIntensity:{value:.85},uCurtain:{value:Number(curtain)}},vertexShader:RIPPLE_VERTEX,fragmentShader:RIPPLE_FRAGMENT,transparent:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending});
   const mesh=new THREE.Mesh(g,material);mesh.frustumCulled=false;mesh.renderOrder=3;
-  return {mesh,material,dispose(){g.dispose();material.dispose();}};
+  return {mesh,material,data,dispose(){g.dispose();material.dispose();}};
 }

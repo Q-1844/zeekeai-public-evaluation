@@ -1,13 +1,14 @@
 import * as THREE from "../vendor/three/three.module.min.js";
 import { Reflector } from "../vendor/three/Reflector.js";
-import { SKY_LIGHT } from "./sky.js?v=5";
+import { SKY_LIGHT } from "./sky.js?v=6";
+import { CURTAIN_CONTACT } from "./curtain-data.js?v=6";
 
 /* The licensed upstream planar Reflector renders the actual scene from a
    mirrored camera. This material adds original, low-amplitude water motion
    instead of stretching an image or faking a reflection with a CSS gradient. */
 const WATER_SHADER={
   name:"ZeekeRainWater",
-  uniforms:{color:{value:null},tDiffuse:{value:null},textureMatrix:{value:null},uTime:{value:0},uIntensity:{value:.85}},
+  uniforms:{color:{value:null},tDiffuse:{value:null},textureMatrix:{value:null},uTime:{value:0},uIntensity:{value:.85},uCurtain:{value:0}},
   vertexShader:/* glsl */`
     uniform mat4 textureMatrix;
     varying vec4 vReflection;
@@ -23,9 +24,11 @@ const WATER_SHADER={
     uniform vec3 color;
     uniform float uTime;
     uniform float uIntensity;
+    uniform float uCurtain;
     varying vec4 vReflection;
     varying vec3 vWorld;
     ${SKY_LIGHT}
+    ${CURTAIN_CONTACT}
     float hash(vec2 n){return fract(sin(dot(n,vec2(127.1,311.7)))*43758.5453);}
     void main(){
       vec2 p=vWorld.xz;
@@ -34,7 +37,7 @@ const WATER_SHADER={
       float c=sin(p.x*3.15+p.y*4.04+uTime*2.51);
       vec2 d=vec2(a*.65+b*.28,b*.63+c*.16);
       float nearFade=clamp(1.0/(.2+length(cameraPosition-vWorld)*.08),0.0,1.0);
-      vec2 proj=vReflection.xy/max(.001,vReflection.w)+d*.0065*nearFade*uIntensity;
+      vec2 proj=vReflection.xy/max(.001,vReflection.w)+d*mix(.0065,.0028,uCurtain)*nearFade*uIntensity;
       vec2 spread=vec2(.0012,.0020)*(.4+nearFade);
       vec3 mirror=texture2D(tDiffuse,clamp(proj,vec2(.002),vec2(.998))).rgb*.58;
       mirror+=texture2D(tDiffuse,clamp(proj+spread,vec2(.002),vec2(.998))).rgb*.21;
@@ -53,7 +56,15 @@ const WATER_SHADER={
       base+=vec3(.19,.30,.37)*glint*moonPath*.11*uIntensity;
       // Blend the grazing angles into the same sky used above the water.
       // The planar camera clips at the interface, so its edge can be empty.
-      vec3 incidentSky=skyRadiance(vec3(-view.x,view.y,-view.z));
+      if(uCurtain>.5){
+        float pools=curtainContact(vec2(p.x+.08*nearFade*d.x,p.y-.07));
+        float moving=pow(max(0.0,.55+.25*a+.14*b+.10*c),2.0);
+        vec3 graphite=vec3(.0018,.0022,.0028);
+        vec3 wet=vec3(.080,.091,.104)*pools*(.48+moving*.52)*uIntensity;
+        vec3 spark=vec3(.15,.18,.22)*glint*pools*.19*uIntensity;
+        base=graphite+wet+spark+mirror*(.03+.33*pools*pools);
+      }
+      vec3 incidentSky=skyRadiance(vec3(-view.x,view.y,-view.z),uCurtain);
       base=mix(incidentSky,base,smoothstep(.034,.155,view.y));
       gl_FragColor=vec4(base,1.0);
       #include <colorspace_fragment>

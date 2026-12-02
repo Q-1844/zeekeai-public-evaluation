@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { makeRainData, rippleData } from "../docs/scene/rain-data.js";
+import { makeCurtainData } from "../docs/scene/curtain-data.js";
+import { createCurtainHaze, createCurtainSpray } from "../docs/scene/curtain-light.js";
 import { createRainVolume, createRipples } from "../docs/scene/rain-volume.js";
 import { createWater } from "../docs/scene/water.js";
 import { createSky, createMist } from "../docs/scene/sky.js";
@@ -23,6 +25,16 @@ for (const compact of [false,true]) {
   assert.equal(impact.mesh.geometry.instanceCount,compact?165:420);
   assert(volume.material.isShaderMaterial);
   assert(volume.material.vertexShader.includes("modelViewMatrix"));
+  const curtain=createRainVolume(compact,true);
+  assert.deepEqual(curtain.data,makeCurtainData(compact));
+  assert(curtain.data.count>rain.count);
+  const curtainImpact=createRipples(curtain.data,compact,true);
+  const haze=createCurtainHaze(), spray=createCurtainSpray(curtainImpact.data);
+  assert.equal(curtainImpact.material.uniforms.uCurtain.value,1);
+  assert(spray.mesh.geometry.getAttribute("aFall").count > curtainImpact.mesh.geometry.instanceCount);
+  assert(curtain.data.locations.filter((_,i)=>i%3===1).every(z=>z<0));
+  for(const part of [curtain,curtainImpact,haze,spray])part.dispose();
+
   const water=createWater(compact);
   assert.equal(water.mesh.rotation.x,-Math.PI/2);
   assert(water.material.uniforms.tDiffuse);
@@ -54,6 +66,8 @@ for(const [w,h,compact] of [[1440,850,false],[390,844,true]]){
   renderer.resize(w,h);
   assert.equal(canvas.width,Math.round(w*(compact?1:1.25)));
   for(const t of [0,1.25,2.5,3.75,5])renderer.render(t,.3,-.2);
+  renderer.setMode("wide");renderer.render(1.25);
+  renderer.setMode("curtain");renderer.render(1.25);
   renderer.setIntensity(4);assert.equal(renderer.intensity,1.2);
   renderer.setIntensity(0);assert.equal(renderer.intensity,.22);
 }

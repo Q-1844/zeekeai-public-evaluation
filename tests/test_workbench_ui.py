@@ -114,6 +114,16 @@ class WorkbenchTests(unittest.TestCase):
             self.assertNotEqual(first, second, "animated rain must render different frames")
         page.locator("#scene-focus").click()
         expect(page.locator("body")).not_to_have_class(re.compile("rain-focus"))
+        curtain = page.get_by_role("button", name="雨帘", exact=True)
+        wide = page.get_by_role("button", name="全景雨", exact=True)
+        expect(curtain).to_have_attribute("aria-pressed", "true")
+        wide.click()
+        expect(page.locator("#rain-world")).to_have_attribute("data-mode", "wide")
+        expect(wide).to_have_attribute("aria-pressed", "true")
+        if require_webgl:
+            expect(page.locator("#scene-glass")).to_have_attribute("aria-pressed", "true")
+        curtain.click()
+        expect(page.locator("#rain-world")).to_have_attribute("data-mode", "curtain")
         if require_webgl:
             page.locator("#scene-glass").click()
             expect(page.locator("#scene-glass")).to_have_attribute("aria-pressed", "false")
