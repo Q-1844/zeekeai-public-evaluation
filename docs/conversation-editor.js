@@ -16,6 +16,16 @@ function action(text, callback, disabled = false, name = text) {
   button.type = "button";
   button.disabled = disabled;
   button.setAttribute("aria-label", name);
+  if (text === "↑" || text === "↓") {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", text === "↑" ? "M12 19V5m-6 6 6-6 6 6" : "M12 5v14m-6-6 6 6 6-6");
+    svg.append(path);
+    button.replaceChildren(svg);
+    button.classList.add("icon-action");
+  }
   button.addEventListener("click", callback);
   return button;
 }
@@ -58,6 +68,10 @@ export function createConversationEditor({ models, files, uploadURL, library, on
     );
     if (valid && messages > MAX_MESSAGES) totals.append(node("small", `超出单任务 ${MAX_MESSAGES} 条消息上限`));
     totals.classList.toggle("over-limit", valid && messages > MAX_MESSAGES);
+    subtasks.forEach((subtask, index) => {
+      const meta = tabs.children[index]?.querySelector(".subtask-tab-meta");
+      if (meta) meta.textContent = `${subtask.rounds.length} 轮 · ${subtask.repeats || "—"} 次重复`;
+    });
   }
 
   function markChanged() {
@@ -134,6 +148,7 @@ export function createConversationEditor({ models, files, uploadURL, library, on
     const section = node("section", undefined, "conversation-round");
     const label = `第 ${index + 1} 轮`;
     section.setAttribute("aria-label", label);
+    section.dataset.round = String(index + 1);
     const top = node("div", undefined, "task-label-row");
     const commands = node("div", undefined, "task-actions");
     commands.append(
@@ -169,7 +184,9 @@ export function createConversationEditor({ models, files, uploadURL, library, on
       }})),
       action("存入提示词库", () => library.open({ draft: turn.prompt }))
     );
-    section.append(top, field("本轮模型", select), helpers, field("本轮提示词", prompt), renderFiles(turn));
+    const controls = node("div", undefined, "round-controls");
+    controls.append(field("本轮模型", select), helpers);
+    section.append(top, controls, field("本轮提示词", prompt), renderFiles(turn));
     return section;
   }
 
@@ -182,6 +199,9 @@ export function createConversationEditor({ models, files, uploadURL, library, on
       });
       tab.classList.add("subtask-tab");
       tab.setAttribute("aria-pressed", String(active === index));
+      const title = node("span", subtask.name.trim() || `小任务 ${index + 1}`, "subtask-tab-title");
+      const meta = node("small", `${subtask.rounds.length} 轮 · ${subtask.repeats || "—"} 次重复`, "subtask-tab-meta");
+      tab.replaceChildren(node("span", String(index + 1).padStart(2, "0"), "subtask-tab-number"), title, meta);
       return tab;
     }));
     add.disabled = subtasks.length >= MAX_SUBTASKS;
@@ -193,7 +213,7 @@ export function createConversationEditor({ models, files, uploadURL, library, on
     input.addEventListener("input", () => {
       subtask.name = input.value;
       const title = subtask.name.trim() || `小任务 ${active + 1}`;
-      tabs.children[active].textContent = title;
+      tabs.children[active].querySelector(".subtask-tab-title").textContent = title;
       tabs.children[active].setAttribute("aria-label", title);
       markChanged();
     });

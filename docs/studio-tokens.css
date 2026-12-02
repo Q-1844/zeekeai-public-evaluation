@@ -1,0 +1,60 @@
+/* Visual identity: dark mineral glass, silver rain, warm reading light.
+   The atmosphere is the only expressive surface; controls stay matte. */
+:root {
+  color-scheme: dark;
+  --page: #0d171c;
+  --surface: #142126;
+  --surface-raised: #1a2a30;
+  --surface-inset: #101d23;
+  --line: #304047;
+  --line-strong: #475b61;
+  --ink: #edf2ee;
+  --soft-ink: #b5c4c4;
+  --muted: #9badae;
+  --accent: #a8d9d4;
+  --primary: #e2d1b3;
+  --primary-ink: #222119;
+  --warning: #f2cda5;
+  --danger: #f4b3ac;
+  --green: var(--accent);
+  --green-tint: #2a4448;
+  --wash: var(--surface-inset);
+  --radius: 14px;
+  font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+  font-size: 14px;
+  color: var(--ink);
+  background: var(--page);
+  scrollbar-color: #43575c var(--surface-inset);
+  scrollbar-width: thin;
+  font-synthesis: none;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-padding-top: 88px; }
+body { min-width: 280px; margin: 0; background: var(--page); }
+body, button, input, textarea, select { font: inherit; }
+button, input, textarea, select { color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; opacity: .48; }
+input, textarea, select { accent-color: var(--accent); caret-color: var(--accent); }
+a { color: inherit; text-decoration: none; }
+h1, h2, h3, h4, p { margin: 0; }
+::selection { color: #0c171a; background: #afd9d2; }
+:focus-visible { outline: 2px solid #d9eee5; outline-offset: 3px; }
+[hidden] { display: none !important; }
+.skip { position: fixed; z-index: 10; top: 10px; left: 10px; padding: 10px 15px; background: var(--primary); color: var(--primary-ink); border-radius: 7px; transform: translateY(-160%); }
+.skip:focus { transform: none; }
+.button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid transparent; border-radius: 8px; padding: 9px 15px; min-height: 40px; font-size: 13px; font-weight: 620; line-height: 1.25; white-space: nowrap; transition: background-color .16s, border-color .16s, color .16s; }
+.button svg, .scene-tool svg, .log-title svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+.button.dark { background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
+.button.dark:hover { background: #f1e4cc; border-color: #f1e4cc; }
+.button.subtle, .button.quiet { background: var(--surface-raised); border-color: var(--line); color: var(--ink); }
+.button.subtle:hover, .button.quiet:hover { background: #263a40; border-color: var(--line-strong); }
+.button.quiet { background: transparent; border-color: transparent; color: var(--soft-ink); }
+.button.icon-only, .button.icon-action { width: 40px; padding: 0; }
+.button.compact { min-height: 34px; padding: 7px 10px; font-size: 12px; }
+.button.compact.icon-action { width: 34px; padding: 0; }
+.text-link { color: var(--accent); font-size: 13px; font-weight: 550; text-underline-offset: 4px; white-space: nowrap; }
+.text-link:hover { text-decoration: underline; }
+.status-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
+.notice { padding: 14px 18px; color: var(--warning); background: #392c25; border-radius: 8px; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; } }

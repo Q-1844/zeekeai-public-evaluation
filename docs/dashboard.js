@@ -250,6 +250,9 @@ async function roundProgress(run) {
 async function renderProgress() {
   const container = $("active-run");
   const run = !state.fallback.has("runs") && state.runs?.find((item) => ACTIVE.has(item.status));
+  delete container.dataset.activeModel;
+  delete container.dataset.completedRounds;
+  delete container.dataset.totalRounds;
   container.hidden = !run;
   if (!run) {
     container.replaceChildren();
@@ -268,6 +271,9 @@ async function renderProgress() {
     if (!current.isConnected) return;
     if (round) {
       const complete = round.completed === round.total;
+      container.dataset.activeModel = round.model;
+      container.dataset.completedRounds = String(round.completed);
+      container.dataset.totalRounds = String(round.total);
       current.textContent = complete ? `#${round.issue} · 正在发布结果`
         : `#${round.issue} · 小任务 ${round.subtask} · ${MODELS.get(round.model)}`;
       meta.textContent = `${round.completed}/${round.total} 轮已确认`;
@@ -530,7 +536,7 @@ async function refresh() {
 }
 
 function updateSelection() {
-  $("preset-link").hidden = selected.size === 0;
+  $("preset-link").textContent = selected.size ? `编排 ${selected.size} 个模型` : "开始编排";
   $("model-count").textContent = selected.size ? `已选 ${selected.size} 项` : "可多选";
   $("model-note").textContent = selected.size ? "选好的模型会带入任务表单。" : "填写任务时也可以选择。";
 }

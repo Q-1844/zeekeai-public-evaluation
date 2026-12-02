@@ -1,4 +1,4 @@
-import { createConversationEditor, validPath } from "./conversation-editor.js?v=1";
+import { createConversationEditor, validPath } from "./conversation-editor.js?v=2";
 import { createPromptLibrary } from "./prompt-library.js?v=1";
 
 const REPOSITORY = "Q-1844/zeekeai-public-evaluation";
