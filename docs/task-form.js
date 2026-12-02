@@ -105,9 +105,12 @@ function resetTask() {
   updateTime();
 }
 
-function openForm(event) {
+async function openForm(event) {
   if (!dialog.showModal || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
+  if (document.fullscreenElement && document.exitFullscreen) {
+    await document.exitFullscreen().catch(() => {});
+  }
   const fromBoard = [...document.querySelectorAll("#model-choices [aria-pressed='true']")]
     .map((item) => item.dataset.model);
   editor.seed(fromBoard);
