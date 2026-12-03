@@ -75,7 +75,7 @@ body[data-running=true] .scene-status i { background: #e4cda0; }
 .tuning-controls { row-gap: 9px; }
 .tuning-controls .resident-choice { color: #efc5a2; }
 .resident-compat { grid-column: 1/-1; color: #a6b5b9; font-size: 11px; grid-row: 5; }
-.tuning-reset { place-self: end; padding: 6px 0; border: 0; background: transparent; color: #bbc9c8; font-size: 12px; }
+.tuning-reset { grid-column: 1/-1; place-self: end; padding: 6px 0; border: 0; background: transparent; color: #bbc9c8; font-size: 12px; }
 .tuning-reset:hover,.rain-presets button:hover { color: #fff; }
 :is(.weather-light,.scene-tuning) summary { width: fit-content; padding: 5px 0 1px; color: #b8c9c8; cursor: pointer; font-size: 12px; }
 :is(.weather-light,.scene-tuning) summary:hover,:is(.weather-light,.scene-tuning)[open] summary { color: #eef6f3; }

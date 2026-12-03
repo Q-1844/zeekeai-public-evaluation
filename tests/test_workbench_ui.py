@@ -183,12 +183,18 @@ class WorkbenchTests(unittest.TestCase):
         contrast.press("End")
         expect(contrast).to_have_attribute("aria-valuetext", "185%")
         resident = page.get_by_role("combobox", name="余烬")
+        traveler = page.get_by_role("combobox", name="微光旅人")
+        expect(traveler).to_have_value("live")
         has_webgl = page.locator("#rain-world").get_attribute("data-renderer") == "webgl"
         if has_webgl:
             resident.select_option("still")
             expect(resident).to_have_value("still")
             resident.select_option("hidden")
+            expect(traveler).to_have_value("live")
+            traveler.select_option("still")
+            expect(resident).to_have_value("hidden")
         else:
+            expect(traveler).to_be_disabled()
             expect(resident).to_be_disabled()
         page.keyboard.press("Escape")
         expect(page.locator("#scene-tuning")).not_to_have_attribute("open", "")
@@ -199,6 +205,8 @@ class WorkbenchTests(unittest.TestCase):
         expect(page.get_by_role("slider", name="雨丝长度")).to_have_value("62")
         if has_webgl:
             expect(resident).to_have_value("hidden")
+            expect(traveler).to_have_value("still")
+            traveler.select_option("live")
         page.get_by_role("button", name="恢复雨帘默认", exact=True).click()
         expect(contrast).to_have_value("132")
         expect(page.get_by_role("button", name="均衡", exact=True)).to_have_attribute("aria-pressed", "true")

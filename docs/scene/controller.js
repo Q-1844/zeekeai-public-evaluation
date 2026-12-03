@@ -13,7 +13,8 @@ const sliders=[...document.querySelectorAll("[data-rain-layer]")];
 const projectionLabels={
   heart:"心形雨",half:"半心雨",crescent:"月牙雨",ring:"环形雨",spark:"星芒雨",ridge:"山脊雨",text:"文字雨"
 };
-const tunePanel=$("scene-tuning"),residentControl=$("scene-resident"),tuneReset=$("tuning-reset");
+const tunePanel=$("scene-tuning"),tuneReset=$("tuning-reset");
+const residentControls=[...tunePanel.querySelectorAll("[data-resident]")];
 const tuneSliders=[...tunePanel.querySelectorAll("[data-tune]")];
 const presets=[...tunePanel.querySelectorAll("[data-rain-preset]")];
 const foldouts=[...document.querySelectorAll(".scene-folds details")];
@@ -29,7 +30,7 @@ async function init(){
   const audio=createAtmosphereAudio();
   let tuning=rainTuning();
   try{tuning=rainTuning(JSON.parse(read("zeeke.rain.tuning")));}catch{}
-  residentControl.value=residentMode(read("zeeke.rain.resident"));
+  for(const control of residentControls)control.value=residentMode(read(control.dataset.storage));
 
   function renderTuning(){
     for(const input of tuneSliders){
@@ -58,9 +59,9 @@ async function init(){
   });
   for(const button of presets)button.addEventListener("click",()=>updateTuning(RAIN_PRESETS[button.dataset.rainPreset]));
   tuneReset.addEventListener("click",()=>updateTuning(DEFAULT_TUNING));
-  residentControl.addEventListener("change",()=>{
-    if(world===webgl)world.setResident(residentControl.value);
-    save("zeeke.rain.resident",residentControl.value);
+  for(const control of residentControls)control.addEventListener("change",()=>{
+    if(world===webgl)world.setResident(control.dataset.resident,control.value);
+    save(control.dataset.storage,control.value);
     if(!shouldDraw())paint(true);
   });
   for(const fold of foldouts) fold.querySelector("summary").addEventListener("click",()=>{
@@ -133,7 +134,7 @@ async function init(){
     motionButton.disabled=!effects;
     environmentControl.disabled=!effects;
     for(const control of [...tuneSliders,...presets,tuneReset])control.disabled=!effects;
-    residentControl.disabled=!effects||root.dataset.renderer!=="webgl";
+    for(const control of residentControls)control.disabled=!effects||root.dataset.renderer!=="webgl";
     $("resident-compat").hidden=root.dataset.renderer!=="compatibility";
     for(const control of [...sliders,shapeControl,sizeControl,messageControl,fireControl])control.disabled=!effects;
   }
@@ -266,10 +267,11 @@ async function init(){
   // Keep the initial UI responsive and the fallback visible until the actual
   // GPU renderer has rendered a frame successfully.
   try{
-    const {WebGLWorld}=await import("./webgl-world.js?v=13");
+    const {WebGLWorld}=await import("./webgl-world.js?v=14");
     if(disposed)return;
     webgl=new WebGLWorld(root,compact,()=>{if(!disposed)useFallback();});
-    const {w,h}=dimensions();webgl.resize(w,h);applyIntensity(webgl);webgl.setProjection(projection);webgl.setTuning(tuning);webgl.setResident(residentControl.value);
+    const {w,h}=dimensions();webgl.resize(w,h);applyIntensity(webgl);webgl.setProjection(projection);webgl.setTuning(tuning);
+    for(const control of residentControls)webgl.setResident(control.dataset.resident,control.value);
     if(effects)webgl.render(time,.033,true,light.sample(performance.now()),atmosphere.sample(performance.now()));
     world=webgl;fallbackCanvas.hidden=true;setBackend("webgl");
   }catch(err){console.warn("3D atmosphere could not start; using the local compatibility renderer.",err);useFallback();}

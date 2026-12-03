@@ -72,8 +72,8 @@ function makeShelf() {
   return {mesh,litAt,material,dispose(){geometry.dispose();material.dispose();}};
 }
 
-function shadow() {
-  const geometry=new THREE.PlaneGeometry(1.31,1.00);
+export function createContactShadow(width=1.31,depth=1.00) {
+  const geometry=new THREE.PlaneGeometry(width,depth);
   const material=new THREE.ShaderMaterial({
     uniforms:{uOpacity:{value:1}},
     vertexShader:"varying vec2 coord;void main(){coord=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}",
@@ -151,7 +151,7 @@ export class ResidentStage {
     this.behavior=behavior;
     this.model=model;
     this.shelf=makeShelf();
-    this.shadow=shadow();
+    this.shadow=createContactShadow();
     this.air=model.heatAnchor && model.heat ? makeAir(compact) : null;
     model.group.position.y=EMBER_SHORE.height+.006;
     this.group.add(this.shelf.mesh,model.group,this.shadow.mesh);
@@ -178,6 +178,7 @@ export class ResidentStage {
     if(this.mode==="live")this.clock+=delta;
     const state=this.behavior.sample(this.clock);
     this.model.pose(state);
+    this.state=state;
     const {x,z}=state;
     const height=EMBER_SHORE.height;
     this.shadow.mesh.position.set(x,height+.010,z);
@@ -196,6 +197,12 @@ export class ResidentStage {
     values.uPulse.value=state.gesture;
     water.uEmberPoint.value.set(x+this.group.position.x,z+this.group.position.z);
     water.uEmberHeat.value=pulse;
+  }
+
+  observe(){
+    if(!this.state)return null;
+    const {x,z,yaw,state}=this.state;
+    return {id:"ember",x:x+this.group.position.x,y:EMBER_SHORE.height,z:z+this.group.position.z,yaw,state};
   }
 
   dispose(){

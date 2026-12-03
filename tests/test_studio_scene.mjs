@@ -12,6 +12,9 @@ import { ENVIRONMENT_KEYS, EnvironmentBlend, environmentKey } from "../docs/scen
 import { makeBackdrops } from "../docs/scene/environment-backdrops.js";
 import { DEFAULT_TUNING, RAIN_PRESETS, rainTuning, residentMode } from "../docs/scene/rain-tuning.js";
 import { EMBER_SHORE, emberBehavior, turnAngle } from "../docs/scene/actors/ember-behavior.js";
+import { createLumenBehavior } from "../docs/scene/actors/lumen/behavior.js";
+import { shoreline } from "../docs/scene/actors/lumen/ground.js";
+import { actions } from "../docs/scene/actors/lumen/actions/index.js";
 import { FallbackWorld } from "../docs/scene/fallback-world.js";
 
 const heartLight = (x, y, z, size = 1, shape = "heart", mask) =>
@@ -46,6 +49,35 @@ for (const preset of Object.values(RAIN_PRESETS)) assert.deepEqual(rainTuning(pr
 assert.equal(residentMode("hidden"), "hidden");
 assert.equal(residentMode("still"), "still");
 assert.equal(residentMode("unknown"), "live");
+
+const traveler = createLumenBehavior(shoreline);
+for (const [id, action] of actions) {
+  assert.equal(id,action.id);
+  assert(action.duration > 0 && Number.isFinite(action.priority));
+}
+const active = new Set();
+let lastPose = traveler.sample(0);
+for (let frame=1; frame<=Math.ceil(traveler.duration*120); frame++) {
+  const pose=traveler.sample(frame/60,{rain:.8,neighbor:[6,0]});
+  active.add(pose.state);
+  assert(Math.hypot(pose.x-lastPose.x,pose.z-lastPose.z)<.025);
+  assert(Math.abs(turnAngle(lastPose.yaw,pose.yaw))<.05);
+  assert(pose.feet.some(foot=>Math.abs(foot.y-pose.y)<.0001));
+  for (const [i,foot] of pose.feet.entries()) {
+    assert(Math.hypot(foot.x-pose.x,foot.z-pose.z)<.36);
+    const before=lastPose.feet[i];
+    if (foot.y-pose.y<.000001 && before.y-lastPose.y<.000001)
+      assert(Math.hypot(foot.x-before.x,foot.z-before.z)<.0001);
+  }
+  lastPose=pose;
+}
+assert.deepEqual(active,new Set(["survey","turn","walk","check-lantern","rain-touch","rest","idle"]));
+const raintouch=traveler.route.find(item=>item.id==="rain-touch");
+assert.equal(traveler.sample(raintouch.start+1,{rain:0}).state,"survey");
+assert.equal(traveler.sample(raintouch.start+raintouch.duration/2).open,1);
+const motion=traveler.route.find(item=>item.id==="walk");
+const walking=traveler.sample(motion.start+motion.duration*.52);
+assert(walking.velocity>.8 && Math.abs(walking.headY)>.02 && Number.isFinite(walking.swing));
 
 const actor = emberBehavior();
 const states = new Set();
@@ -175,4 +207,4 @@ for(const [w,h,compact] of [[1440,850,false],[390,844,true]]){
   renderer.render(1.25);
 }
 assert(draws>100&&lines>100);
-console.log("Rain geometry, projection masks, tuning, Ember stance, campfire, planar reflector and compatibility renderer passed.");
+console.log("Rain geometry, projection masks, tuning, resident stance and action layers, campfire, planar reflector and compatibility renderer passed.");

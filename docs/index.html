@@ -9,11 +9,11 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'">
   <title>ZEEKEAI · 雨中实验室</title>
   <link rel="stylesheet" href="./styles/tokens.css?v=12">
-  <link rel="stylesheet" href="./styles/workspace.css?v=15">
+  <link rel="stylesheet" href="./styles/workspace.css?v=16">
   <link rel="stylesheet" href="./styles/editor.css?v=12">
   <script src="./dashboard.js?v=13" type="module"></script>
   <script src="./task-form.js?v=7" type="module"></script>
-  <script src="./scene/controller.js?v=17" type="module"></script>
+  <script src="./scene/controller.js?v=18" type="module"></script>
 </head>
 <body>
   <div id="rain-world" class="rain-world" aria-hidden="true" data-renderer="loading"><canvas id="rain-fallback" class="rain-fallback"></canvas></div>
@@ -106,9 +106,12 @@
               <label class="intensity-control" for="tune-length"><span>雨丝长度</span><output for="tune-length">83%</output><input id="tune-length" data-tune="length" type="range" min="48" max="132" value="83" aria-label="雨丝长度"></label>
               <label class="intensity-control" for="tune-mist"><span>近水薄雾</span><output for="tune-mist">90%</output><input id="tune-mist" data-tune="mist" type="range" min="30" max="148" value="90" aria-label="近水薄雾"></label>
               <label class="light-choice resident-choice" for="scene-resident">余烬
-                <select id="scene-resident"><option value="live">自由活动</option><option value="still">暂停角色</option><option value="hidden">隐藏角色</option></select>
+                <select id="scene-resident" data-resident="ember" data-storage="zeeke.rain.resident"><option value="live">自由活动</option><option value="still">暂停角色</option><option value="hidden">隐藏角色</option></select>
               </label>
-              <p class="resident-compat" id="resident-compat" hidden>余烬需要 WebGL2。</p>
+              <label class="light-choice resident-choice" for="scene-lumen">微光旅人
+                <select id="scene-lumen" data-resident="lumen" data-storage="zeeke.rain.lumen"><option value="live">自由活动</option><option value="still">暂停角色</option><option value="hidden">隐藏角色</option></select>
+              </label>
+              <p class="resident-compat" id="resident-compat" hidden>场景居民需要 WebGL2。</p>
               <button type="button" class="tuning-reset" id="tuning-reset">恢复雨帘默认</button>
             </div>
           </details>
