@@ -11,7 +11,8 @@ const flameVertex = /* glsl */ `
 
 const flameFragment = /* glsl */ `
   uniform float uTime;
-  uniform vec3 uOrigin;
+  uniform mat4 uWorldToVolume;
+  uniform float uFlameHeat;
   varying vec3 vLocal;
 
   float hash(vec3 p) {
@@ -32,7 +33,7 @@ const flameFragment = /* glsl */ `
   }
 
   void main() {
-    vec3 ro = cameraPosition - uOrigin;
+    vec3 ro = (uWorldToVolume * vec4(cameraPosition,1.0)).xyz;
     vec3 ray = normalize(vLocal - ro);
     vec3 inv = 1.0 / (sign(ray + 1e-8) * max(abs(ray), vec3(1e-6)));
     vec3 a = (vec3(-1.24, .13, -1.24) - ro) * inv;
@@ -64,7 +65,7 @@ const flameFragment = /* glsl */ `
       remaining *= 1.0 - opacity * .83;
     }
     if (max(em.r, max(em.g, em.b)) < .008) discard;
-    gl_FragColor = vec4(em, 1.0);
+    gl_FragColor = vec4(em * uFlameHeat, 1.0);
     #include <colorspace_fragment>
   }
 `;
@@ -95,6 +96,28 @@ const emberFragment = /* glsl */ `
     #include <colorspace_fragment>
   }
 `;
+
+export function createFireVolume() {
+  const geometry = new THREE.BoxGeometry(2.48, 2.68, 2.48);
+  geometry.translate(0, 1.47, 0);
+  const material = new THREE.ShaderMaterial({
+    uniforms: {uTime:{value:0},uWorldToVolume:{value:new THREE.Matrix4()},uFlameHeat:{value:1}},
+    vertexShader: flameVertex, fragmentShader: flameFragment,
+    side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
+  });
+  const mesh = new THREE.Mesh(geometry,material);
+  mesh.renderOrder=3;
+  return {
+    mesh,
+    update(time,heat=1) {
+      mesh.updateWorldMatrix(true,false);
+      material.uniforms.uWorldToVolume.value.copy(mesh.matrixWorld).invert();
+      material.uniforms.uTime.value=time;
+      material.uniforms.uFlameHeat.value=heat;
+    },
+    dispose(){ geometry.dispose(); material.dispose(); }
+  };
+}
 
 export function fireFlicker(time) {
   return .82 + Math.sin(time * 5.7) * .105 + Math.sin(time * 11.6 + .8) * .068;
@@ -127,16 +150,8 @@ export function createCampfire(compact) {
   lamp.position.set(.04, .55, -.04);
   group.add(lamp, new THREE.AmbientLight(0x7a8085, .42));
 
-  const box = new THREE.BoxGeometry(2.48, 2.68, 2.48);
-  box.translate(0, 1.47, 0);
-  const flame = new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uOrigin: { value: group.position } },
-    vertexShader: flameVertex, fragmentShader: flameFragment,
-    side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
-  });
-  const volume = new THREE.Mesh(box, flame);
-  volume.renderOrder = 3;
-  group.add(volume);
+  const flame = createFireVolume();
+  group.add(flame.mesh);
 
   const count = compact ? 46 : 76;
   const particles = new THREE.BufferGeometry();
@@ -161,13 +176,14 @@ export function createCampfire(compact) {
   return {
     group,
     update(time, ratio) {
-      flame.uniforms.uTime.value = time;
+      flame.update(time);
       ember.uniforms.uTime.value = time;
       ember.uniforms.uPixelRatio.value = ratio;
       lamp.intensity = 10 * fireFlicker(time);
     },
     dispose() {
-      for (const resource of [stone, wood, basalt, charcoal, box, flame, particles, ember]) resource.dispose();
+      flame.dispose();
+      for (const resource of [stone, wood, basalt, charcoal, particles, ember]) resource.dispose();
     }
   };
 }

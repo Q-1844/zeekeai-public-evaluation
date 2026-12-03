@@ -9,11 +9,11 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'">
   <title>ZEEKEAI · 雨中实验室</title>
   <link rel="stylesheet" href="./styles/tokens.css?v=12">
-  <link rel="stylesheet" href="./styles/workspace.css?v=14">
+  <link rel="stylesheet" href="./styles/workspace.css?v=15">
   <link rel="stylesheet" href="./styles/editor.css?v=12">
   <script src="./dashboard.js?v=13" type="module"></script>
   <script src="./task-form.js?v=7" type="module"></script>
-  <script src="./scene/controller.js?v=16" type="module"></script>
+  <script src="./scene/controller.js?v=17" type="module"></script>
 </head>
 <body>
   <div id="rain-world" class="rain-world" aria-hidden="true" data-renderer="loading"><canvas id="rain-fallback" class="rain-fallback"></canvas></div>
@@ -71,6 +71,7 @@
             <label class="intensity-control"><span>心形雨</span><output for="scene-heart">108%</output><input id="scene-heart" data-rain-layer="heart" type="range" min="0" max="120" value="108" aria-label="心形雨"></label>
             <label class="intensity-control"><span>全景雨</span><output for="scene-wide">59%</output><input id="scene-wide" data-rain-layer="wide" type="range" min="0" max="120" value="59" aria-label="全景雨"></label>
           </div>
+          <div class="scene-folds">
           <details class="weather-light">
             <summary>投影与篝火</summary>
             <div class="light-controls">
@@ -92,6 +93,26 @@
               <label class="campfire-choice"><input id="scene-fire" type="checkbox"> 水边篝火</label>
             </div>
           </details>
+          <details id="scene-tuning" class="scene-tuning">
+            <summary>雨帘与角色</summary>
+            <div class="light-controls tuning-controls">
+              <fieldset class="rain-presets"><legend>雨帘预设</legend>
+                <button type="button" data-rain-preset="soft" aria-pressed="false">朦胧</button>
+                <button type="button" data-rain-preset="balanced" aria-pressed="true">均衡</button>
+                <button type="button" data-rain-preset="clear" aria-pressed="false">清晰</button>
+              </fieldset>
+              <label class="intensity-control" for="tune-contrast"><span>图案对比</span><output for="tune-contrast">132%</output><input id="tune-contrast" data-tune="contrast" type="range" min="70" max="185" value="132" aria-label="图案对比"></label>
+              <label class="intensity-control" for="tune-density"><span>雨帘密度</span><output for="tune-density">94%</output><input id="tune-density" data-tune="density" type="range" min="52" max="100" value="94" aria-label="雨帘密度"></label>
+              <label class="intensity-control" for="tune-length"><span>雨丝长度</span><output for="tune-length">83%</output><input id="tune-length" data-tune="length" type="range" min="48" max="132" value="83" aria-label="雨丝长度"></label>
+              <label class="intensity-control" for="tune-mist"><span>近水薄雾</span><output for="tune-mist">90%</output><input id="tune-mist" data-tune="mist" type="range" min="30" max="148" value="90" aria-label="近水薄雾"></label>
+              <label class="light-choice resident-choice" for="scene-resident">余烬
+                <select id="scene-resident"><option value="live">自由活动</option><option value="still">暂停角色</option><option value="hidden">隐藏角色</option></select>
+              </label>
+              <p class="resident-compat" id="resident-compat" hidden>余烬需要 WebGL2。</p>
+              <button type="button" class="tuning-reset" id="tuning-reset">恢复雨帘默认</button>
+            </div>
+          </details>
+          </div>
           <div class="weather-control-head">
             <button type="button" id="scene-focus" class="scene-focus" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/></svg><span id="scene-focus-label">沉浸观雨</span></button>
             <span id="scene-engine" class="scene-engine">雨景加载中</span>

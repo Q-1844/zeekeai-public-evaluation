@@ -1,8 +1,9 @@
 import { makeRainData } from "./rain-data.js?v=8";
-import { projectedLight, heartPosition, makeCurtainData } from "./curtain-data.js?v=10";
+import { projectedLight, heartPosition, makeCurtainData } from "./curtain-data.js?v=11";
+import { DEFAULT_TUNING } from "./rain-tuning.js?v=1";
 import { CanvasEnvironment } from "./environment-canvas.js?v=1";
 import { clamp, seeded, TAU } from "./math.js?v=4";
-import { DEFAULT_PROJECTION, LIGHT_SHAPES, lightWeights, paintTextMask, viewSetup } from "./projection-mask.js?v=10";
+import { DEFAULT_PROJECTION, LIGHT_SHAPES, lightWeights, paintTextMask, viewSetup } from "./projection-mask.js?v=11";
 
 function sampleDrops(rain, count) {
   const random = seeded(90521);
@@ -26,6 +27,7 @@ export class FallbackWorld {
     this.compact = compact;
     this.intensity = { heart: 1.08, wide: .59 };
     this.projection = DEFAULT_PROJECTION;
+    this.tuning = DEFAULT_TUNING;
     this.environment = new CanvasEnvironment();
     this.projectionWeights = lightWeights(DEFAULT_PROJECTION.shape);
     this.wide = sampleDrops(makeRainData(true), compact ? 650 : 1200);
@@ -48,6 +50,10 @@ export class FallbackWorld {
 
   setIntensity(layer, value) {
     this.intensity[layer] = clamp(value, 0, 1.2);
+  }
+
+  setTuning(tuning) {
+    this.tuning = tuning;
   }
 
   setProjection(settings) {
@@ -85,7 +91,7 @@ export class FallbackWorld {
     ctx.save();
     ctx.translate(floorX, floorY);
     ctx.scale(scale * 10, height * .066);
-    ctx.globalAlpha = Math.min(1, this.intensity.heart * .72);
+    ctx.globalAlpha = Math.min(1, this.intensity.heart * .72 * this.tuning.mist);
     const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
     glow.addColorStop(0, "rgba(135,153,164,.32)");
     glow.addColorStop(1, "rgba(72,94,110,0)");
@@ -97,7 +103,7 @@ export class FallbackWorld {
     ctx.globalCompositeOperation = "screen";
     if (this.intensity.heart) {
       const shapes = LIGHT_SHAPES.map((shape, index) => [shape, weights[index]]).filter(([, weight]) => weight > .0001);
-      this.paintRain(this.heart, time, project, this.intensity.heart, shapes);
+      this.paintRain(this.heart, time, project, this.intensity.heart, shapes, view.distance - heartPosition[1]);
     }
     if (this.projection.fire) this.paintFire(time, project(view.fire[0], 0, view.fire[1]));
     if (this.intensity.wide) this.paintRain(this.wide, time, project, this.intensity.wide);
@@ -119,7 +125,7 @@ export class FallbackWorld {
     }
   }
 
-  paintRain(drops, time, project, strength, shapes = null) {
+  paintRain(drops, time, project, strength, shapes = null, eyeDistance = 38.6) {
     const heart = shapes !== null;
     const ctx = this.ctx;
     const layers = [[], [], [], [], []];
@@ -128,11 +134,16 @@ export class FallbackWorld {
     const slope = heart ? .003 : .039;
     const originX = heart ? heartPosition[0] : 0;
     const originZ = heart ? heartPosition[1] : 0;
-    for (const drop of drops) {
+    const density = heart ? this.tuning.density : 1;
+    const limit = Math.round(drops.length * density);
+    const { length, contrast } = this.tuning;
+    const textWeight = heart ? this.projectionWeights[LIGHT_SHAPES.indexOf("text")] : 0;
+    for (let i = 0; i < limit; i++) {
+      const drop = drops[i];
       if (drop.seed * .77 > strength + .08) continue;
       const phase = (drop.phase + time * drop.rate) % 1;
       const y = drop.roof * (1 - phase);
-      const tail = Math.min(drop.roof, y + drop.length);
+      const tail = Math.min(drop.roof, y + drop.length * (heart ? length * (1 - .33 * textWeight) : 1));
       const x = originX + drop.x + (heart ? .023 : .075) * Math.sin(drop.seed * 18 + time * .8);
       const z = originZ + drop.z;
       let start = project(x + y * slope, y, z);
@@ -142,7 +153,8 @@ export class FallbackWorld {
         const from = y + (tail - y) * n / steps;
         const next = y + (tail - y) * (n + 1) / steps;
         const end = project(x + next * slope, next, z);
-        const light = heart ? projectedLight(drop.x, (from + next) / 2, drop.z, size, shapes, this.maskPixels) : .46 + drop.seed * .44;
+        const light = heart ? projectedLight(drop.x, (from + next) / 2, drop.z, size, shapes, this.maskPixels, contrast, eyeDistance) : (.46 + drop.seed * .44) *
+          (1 - Math.min(.74,.41 + (contrast - 1) * .38) * Math.min(1,this.intensity.heart) * Math.exp(-(((drop.x - heartPosition[0]) / 10) ** 2) - ((y - 7.65) / 5.7) ** 2));
         const level = Math.min(4, Math.floor(light * 4.5 * (1 - n * .11)));
         layers[level].push([start, end]);
         if (heart && level >= 1) {
@@ -158,7 +170,7 @@ export class FallbackWorld {
       if (phase < .09 && drop.seed > .79) {
         const [floorX, floorY, scale] = project(x, 0, z);
         const radius = (.09 + phase * 13) * scale;
-        const light = heart ? projectedLight(drop.x, 0, drop.z, size, shapes, this.maskPixels) : .38;
+        const light = heart ? projectedLight(drop.x, 0, drop.z, size, shapes, this.maskPixels, contrast, eyeDistance) : .38;
         ctx.globalAlpha = strength * light * (1 - phase / .09) * .58;
         ctx.strokeStyle = "#aabdc8";
         ctx.lineWidth = .6;

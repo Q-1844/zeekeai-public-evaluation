@@ -65,7 +65,7 @@ export function paintTextMask(canvas, text, readPixels = false) {
   ctx.textBaseline = "alphabetic";
   ctx.fillStyle = ctx.strokeStyle = "#fff";
   ctx.lineJoin = "round";
-  ctx.lineWidth = 6;
+  ctx.lineWidth = Math.min(9.0, 6.0 + text.length * .42);
   const metrics = ctx.measureText(text);
   const y = (height + metrics.actualBoundingBoxAscent - metrics.actualBoundingBoxDescent) / 2;
   ctx.strokeText(text, width / 2, y, width - 36);

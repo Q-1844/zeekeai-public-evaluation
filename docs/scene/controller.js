@@ -1,8 +1,9 @@
-import { FallbackWorld } from "./fallback-world.js?v=11";
+import { FallbackWorld } from "./fallback-world.js?v=12";
 import { createAtmosphereAudio } from "./audio.js?v=5";
 import { EnvironmentBlend, environmentKey } from "./environment.js?v=1";
 import { clamp } from "./math.js?v=4";
-import { LightTransition, projectionSettings } from "./projection-mask.js?v=10";
+import { DEFAULT_TUNING, RAIN_PRESETS, rainTuning, residentMode } from "./rain-tuning.js?v=1";
+import { LightTransition, projectionSettings } from "./projection-mask.js?v=11";
 
 const $=id=>document.getElementById(id);
 const root=$("rain-world"),fallbackCanvas=$("rain-fallback"),motionButton=$("scene-motion"),soundButton=$("scene-sound"),focusButton=$("scene-focus");
@@ -12,6 +13,10 @@ const sliders=[...document.querySelectorAll("[data-rain-layer]")];
 const projectionLabels={
   heart:"心形雨",half:"半心雨",crescent:"月牙雨",ring:"环形雨",spark:"星芒雨",ridge:"山脊雨",text:"文字雨"
 };
+const tunePanel=$("scene-tuning"),residentControl=$("scene-resident"),tuneReset=$("tuning-reset");
+const tuneSliders=[...tunePanel.querySelectorAll("[data-tune]")];
+const presets=[...tunePanel.querySelectorAll("[data-rain-preset]")];
+const foldouts=[...document.querySelectorAll(".scene-folds details")];
 const reduced=matchMedia("(prefers-reduced-motion: reduce)");
 const read=k=>{try{return localStorage.getItem(k);}catch{return null;}};
 const save=(k,v)=>{try{localStorage.setItem(k,v);}catch{}};
@@ -22,6 +27,45 @@ async function init(){
   const compact=innerWidth<820||matchMedia("(pointer:coarse)").matches;
   const fallback=new FallbackWorld(fallbackCanvas,compact);let world=fallback,webgl=null;
   const audio=createAtmosphereAudio();
+  let tuning=rainTuning();
+  try{tuning=rainTuning(JSON.parse(read("zeeke.rain.tuning")));}catch{}
+  residentControl.value=residentMode(read("zeeke.rain.resident"));
+
+  function renderTuning(){
+    for(const input of tuneSliders){
+      input.value=String(Math.round(tuning[input.dataset.tune]*100));
+      const label=`${input.value}%`;
+      input.setAttribute("aria-valuetext",label);
+      input.parentElement.querySelector("output").value=label;
+    }
+    for(const button of presets){
+      const selected=Object.entries(RAIN_PRESETS[button.dataset.rainPreset])
+        .every(([key,value])=>tuning[key]===value);
+      button.setAttribute("aria-pressed",String(selected));
+    }
+  }
+
+  function updateTuning(value){
+    tuning=rainTuning(value);
+    renderTuning();
+    world.setTuning(tuning);
+    save("zeeke.rain.tuning",JSON.stringify(tuning));
+    if(!shouldDraw())paint(true);
+  }
+  renderTuning();
+  for(const input of tuneSliders)input.addEventListener("input",()=>{
+    updateTuning({...tuning,[input.dataset.tune]:Number(input.value)/100});
+  });
+  for(const button of presets)button.addEventListener("click",()=>updateTuning(RAIN_PRESETS[button.dataset.rainPreset]));
+  tuneReset.addEventListener("click",()=>updateTuning(DEFAULT_TUNING));
+  residentControl.addEventListener("change",()=>{
+    if(world===webgl)world.setResident(residentControl.value);
+    save("zeeke.rain.resident",residentControl.value);
+    if(!shouldDraw())paint(true);
+  });
+  for(const fold of foldouts) fold.querySelector("summary").addEventListener("click",()=>{
+    if(!fold.open)for(const other of foldouts)if(other!==fold)other.open=false;
+  });
   const initialEnvironment=environmentKey(read("zeeke.rain.environment"));
   const atmosphere=new EnvironmentBlend(initialEnvironment);
   environmentControl.value=initialEnvironment;
@@ -88,6 +132,9 @@ async function init(){
     effectsButton.setAttribute("aria-pressed",String(effects));
     motionButton.disabled=!effects;
     environmentControl.disabled=!effects;
+    for(const control of [...tuneSliders,...presets,tuneReset])control.disabled=!effects;
+    residentControl.disabled=!effects||root.dataset.renderer!=="webgl";
+    $("resident-compat").hidden=root.dataset.renderer!=="compatibility";
     for(const control of [...sliders,shapeControl,sizeControl,messageControl,fireControl])control.disabled=!effects;
   }
   function dimensions(){return {w:Math.max(1,root.clientWidth||innerWidth),h:Math.max(1,root.clientHeight||innerHeight)};}
@@ -118,7 +165,7 @@ async function init(){
   function useFallback(){
     if(webgl){try{webgl.dispose();}catch{}webgl=null;}
     world=fallback;fallbackCanvas.hidden=false;setBackend("compatibility");
-    applyIntensity(world);world.setProjection(projection);const {w,h}=dimensions();world.resize(w,h);paint(true);
+    applyIntensity(world);world.setProjection(projection);world.setTuning(tuning);const {w,h}=dimensions();world.resize(w,h);paint(true);
   }
   function tick(now){
     frame=0;if(!shouldDraw())return;
@@ -194,8 +241,8 @@ async function init(){
   focusButton.addEventListener("click",()=>setFocus(!focused));
   document.addEventListener("keydown",event=>{
     if(event.key!=="Escape"||event.isComposing||document.querySelector("dialog[open]"))return;
-    const controls=shapeControl.closest("details");
-    if(controls.open&&controls.contains(document.activeElement)){
+    const controls=foldouts.find(fold=>fold.open&&fold.contains(document.activeElement));
+    if(controls){
       controls.open=false;
       controls.querySelector("summary").focus({preventScroll:true});
     }else if(focused)setFocus(false);
@@ -215,14 +262,14 @@ async function init(){
     disposed=true;if(frame)cancelAnimationFrame(frame);if(layoutFrame)cancelAnimationFrame(layoutFrame);observer.disconnect();resizeObserver.disconnect();panelObserver.disconnect();dialogObserver.disconnect();void audio.setEnabled(false);try{webgl?.dispose();}catch{}
   });
   window.addEventListener("pageshow",event=>{if(event.persisted){void audio.setVisible(!document.hidden);resize();reconcile();}});
-  setBackend("loading");sync();renderMotion();applyIntensity(world);world.setProjection(projection);resize();reconcile();
+  setBackend("loading");sync();renderMotion();applyIntensity(world);world.setProjection(projection);world.setTuning(tuning);resize();reconcile();
   // Keep the initial UI responsive and the fallback visible until the actual
   // GPU renderer has rendered a frame successfully.
   try{
-    const {WebGLWorld}=await import("./webgl-world.js?v=12");
+    const {WebGLWorld}=await import("./webgl-world.js?v=13");
     if(disposed)return;
     webgl=new WebGLWorld(root,compact,()=>{if(!disposed)useFallback();});
-    const {w,h}=dimensions();webgl.resize(w,h);applyIntensity(webgl);webgl.setProjection(projection);
+    const {w,h}=dimensions();webgl.resize(w,h);applyIntensity(webgl);webgl.setProjection(projection);webgl.setTuning(tuning);webgl.setResident(residentControl.value);
     if(effects)webgl.render(time,.033,true,light.sample(performance.now()),atmosphere.sample(performance.now()));
     world=webgl;fallbackCanvas.hidden=true;setBackend("webgl");
   }catch(err){console.warn("3D atmosphere could not start; using the local compatibility renderer.",err);useFallback();}

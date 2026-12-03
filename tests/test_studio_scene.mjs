@@ -10,6 +10,8 @@ import { LIGHT_SHAPES, LIGHT_TRANSITION_MS, LightTransition, lightWeights, proje
 import { createCampfire, fireFlicker } from "../docs/scene/campfire.js";
 import { ENVIRONMENT_KEYS, EnvironmentBlend, environmentKey } from "../docs/scene/environment.js";
 import { makeBackdrops } from "../docs/scene/environment-backdrops.js";
+import { DEFAULT_TUNING, RAIN_PRESETS, rainTuning, residentMode } from "../docs/scene/rain-tuning.js";
+import { EMBER_SHORE, emberBehavior, turnAngle } from "../docs/scene/actors/ember-behavior.js";
 import { FallbackWorld } from "../docs/scene/fallback-world.js";
 
 const heartLight = (x, y, z, size = 1, shape = "heart", mask) =>
@@ -35,6 +37,36 @@ for (const [shape, lit, dark] of [
   assert(heartLight(...lit, 0, 1, shape) > .70, shape);
   assert(heartLight(...dark, 0, 1, shape) < .15, shape);
 }
+const textMask = {width: 1, height: 1, data: new Uint8ClampedArray([255,255,255,255])};
+assert(heartLight(0,7.65,0,1,"text",textMask) > heartLight(0,7.65,0,1,"heart"));
+assert.deepEqual(rainTuning(null), DEFAULT_TUNING);
+assert.deepEqual(rainTuning({contrast: 4, density: .2, length: "100", mist: Infinity}),
+  {...DEFAULT_TUNING, contrast: 1.85, density: .52});
+for (const preset of Object.values(RAIN_PRESETS)) assert.deepEqual(rainTuning(preset), preset);
+assert.equal(residentMode("hidden"), "hidden");
+assert.equal(residentMode("still"), "still");
+assert.equal(residentMode("unknown"), "live");
+
+const actor = emberBehavior();
+const states = new Set();
+let previous = actor.sample(0);
+for (let frame = 1; frame <= 120 * 60; frame++) {
+  const pose = actor.sample(frame / 60);
+  states.add(pose.state);
+  assert(Math.hypot(pose.x - previous.x, pose.z - previous.z) < .04);
+  assert(Math.abs(turnAngle(pose.yaw, previous.yaw)) < .09);
+  assert(pose.feet.some(foot => foot.y < 1e-9), "one sole is always grounded");
+  for (const [index, foot] of pose.feet.entries()) {
+    assert((foot.x / EMBER_SHORE.width)**2 + (foot.z / EMBER_SHORE.depth)**2 < .85**2);
+    const old = previous.feet[index];
+    if (old.y < 1e-9 && foot.y < 1e-9) {
+      assert(Math.hypot(foot.x - old.x, foot.z - old.z) < .001, "planted sole does not slide");
+    }
+  }
+  previous = pose;
+}
+assert.deepEqual(states, new Set(["listen", "turn", "walk", "rest", "watch"]));
+
 assert.deepEqual(ENVIRONMENT_KEYS, ["rain", "pines", "harbor", "aurora"]);
 assert.equal(environmentKey("missing"), "rain");
 const environment = new EnvironmentBlend("rain");
@@ -143,4 +175,4 @@ for(const [w,h,compact] of [[1440,850,false],[390,844,true]]){
   renderer.render(1.25);
 }
 assert(draws>100&&lines>100);
-console.log("Rain geometry, projection masks, campfire, planar reflector and compatibility renderer passed.");
+console.log("Rain geometry, projection masks, tuning, Ember stance, campfire, planar reflector and compatibility renderer passed.");

@@ -1,13 +1,15 @@
 import * as THREE from "../vendor/three/three.module.min.js";
 import { makeRainData, rippleData } from "./rain-data.js?v=8";
-import { lightWeights } from "./projection-mask.js?v=10";
-import { PROJECTION_LIGHT, makeCurtainData } from "./curtain-data.js?v=10";
+import { LIGHT_SHAPES, lightWeights } from "./projection-mask.js?v=11";
+import { PROJECTION_LIGHT, makeCurtainData } from "./curtain-data.js?v=11";
 
 // A camera-facing ribbon uses a real three-dimensional position, not a
 // screen-space line. The fixed instanced buffer is evaluated entirely on GPU.
 const RAIN_VERTEX = /* glsl */ `
 uniform float uTime;
 uniform float uCurtain;
+uniform float uStreakLength;
+uniform float uLightWeights[${LIGHT_SHAPES.length}];
 attribute vec3 aLocation;
 attribute vec4 aFall;
 attribute vec2 aAppearance;
@@ -22,7 +24,8 @@ varying float vBead;
 void main(){
   float phase=fract(aLocation.z+uTime*aFall.y);
   float head=aFall.x*(1.0-phase);
-  float tail=min(aFall.x+(1.0-uCurtain)*.45,head+aFall.z);
+  float textWeight = uLightWeights[${LIGHT_SHAPES.indexOf("text")}] * uCurtain;
+  float tail=min(aFall.x+(1.0-uCurtain)*.45,head+aFall.z*uStreakLength*(1.0-.33*textWeight));
   float slope=mix(.039,.003,uCurtain);
   float bend=slope*head+mix(.075,.023,uCurtain)*sin(aAppearance.y*18.0+uTime*.8);
   vec3 p0=vec3(aLocation.x+bend,head,aLocation.y);
@@ -40,7 +43,7 @@ void main(){
   vBead=headLength;
   // A tiny extension below the head gives the near drop a rounded end.
   mv.xy-=axis*width*close*.39;
-  width*=mix(1.0,1.55,close)*(1.0-.45*uv.y);
+  width*=mix(1.0,1.55,close)*(1.0-.45*uv.y)*(1.0+.30*textWeight);
   mv.xy+=right*position.x*width;
   vUv=uv;vDensity=aAppearance.x;vSeed=aAppearance.y;vDepth=depth;
   vGround=1.0-smoothstep(0.0,1.5,head);
@@ -56,6 +59,7 @@ const RAIN_FRAGMENT = /* glsl */ `
 uniform float uTime;
 uniform float uIntensity;
 uniform float uCurtain;
+uniform float uQuietWindow;
 uniform vec3 uSilver;
 uniform vec3 uHighlight;
 varying vec2 vUv;
@@ -95,11 +99,18 @@ void main(){
   if(uCurtain>.5){
     float filament=pow(max(0.0,1.0-lateral),1.35);
     float taper=smoothstep(0.0,.055,vUv.y)*(1.0-smoothstep(.38,1.0,vUv.y));
-    float breaks=.29+.71*pow(.5+.5*sin(vUv.y*23.0+vSeed*51.0),1.7);
+    float breaks=.45+.55*pow(.5+.5*sin(vUv.y*23.0+vSeed*51.0),1.7);
     float softHead=exp(-pow((vUv.y-.085)*9.5,2.0));
-    float brightness=(taper*breaks*.53+softHead*.63)*filament*vDensity;
+    float brightness=(taper*breaks*.58+softHead*.70)*filament*vDensity;
+    scintillation = mix(scintillation,1.0,.31);
     alpha=brightness*projectedLight(vWorld)*fade*uIntensity*(.85+vGround*.35);
-    pigment=mix(vec3(.43,.47,.52),vec3(.79,.82,.86),softHead*.59+vGround*.20);
+    pigment=mix(vec3(.43,.47,.52),vec3(.82,.85,.88),softHead*.64+vGround*.20);
+  } else if (uQuietWindow > 0.0) {
+    // A clear pocket around the projector's image. Near glass beads, the
+    // edges of the view and the water still carry their original rain.
+    vec2 q = (vWorld.xy - vec2(1.05,7.65)) / vec2(11.4,5.7);
+    float basin = exp(-dot(q,q)*1.25) * smoothstep(1.0,3.8,vWorld.y);
+    alpha *= 1.0 - uQuietWindow * basin;
   }
   float density=smoothstep(vSeed*.77-.09,vSeed*.77+.13,uIntensity);
   gl_FragColor=vec4(pigment*scintillation,clamp(alpha*density,0.0,.82));
@@ -122,7 +133,7 @@ export function createRainVolume(compact, curtain = false, data = curtain ? make
   g.setAttribute("aAppearance",new THREE.InstancedBufferAttribute(data.appearance,2));
   g.instanceCount=data.count;
   const material=new THREE.ShaderMaterial({
-    uniforms:{uTime:{value:0},uIntensity:{value:.85},uCurtain:{value:Number(curtain)},uLightSize:{value:1},uLightWeights:{value:lightWeights("heart")},uLightMask:{value:null},uSilver:{value:new THREE.Color(0x9bb8ca)},uHighlight:{value:new THREE.Color(0xe8f5ff)}},
+    uniforms:{uTime:{value:0},uIntensity:{value:.85},uCurtain:{value:Number(curtain)},uStreakLength:{value:1},uQuietWindow:{value:0},uMaskContrast:{value:1},uMaskDistance:{value:38.6},uLightSize:{value:1},uLightWeights:{value:lightWeights("heart")},uLightMask:{value:null},uSilver:{value:new THREE.Color(0x9bb8ca)},uHighlight:{value:new THREE.Color(0xe8f5ff)}},
     vertexShader:RAIN_VERTEX,fragmentShader:RAIN_FRAGMENT,transparent:true,depthWrite:false,depthTest:true,side:THREE.DoubleSide,blending:THREE.AdditiveBlending
   });
   const mesh=new THREE.Mesh(g,material);mesh.frustumCulled=false;mesh.renderOrder=4;

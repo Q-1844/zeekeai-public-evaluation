@@ -1,11 +1,11 @@
 import * as THREE from "../vendor/three/three.module.min.js";
-import { heartPosition } from "./curtain-data.js?v=10";
+import { heartPosition } from "./curtain-data.js?v=11";
 import { seeded, TAU } from "./math.js?v=4";
 
 export function createCurtainHaze() {
   const geometry = new THREE.PlaneGeometry(18, 2.05);
   const material = new THREE.ShaderMaterial({
-    uniforms: { uTime: {value: 0}, uIntensity: {value: .85} },
+    uniforms: { uTime: {value: 0}, uIntensity: {value: .85}, uFog: {value: 1} },
     vertexShader: /* glsl */ `
       varying vec2 vUv;
       void main() {
@@ -16,6 +16,7 @@ export function createCurtainHaze() {
     fragmentShader: /* glsl */ `
       uniform float uTime;
       uniform float uIntensity;
+      uniform float uFog;
       varying vec2 vUv;
       void main() {
         float horizontal = exp(-pow(abs(vUv.x - .5) * 2.95, 4.0));
@@ -23,7 +24,7 @@ export function createCurtainHaze() {
         float draft = sin(vUv.x * 41.0 - uTime * .32) * .14;
         float veil = exp(-height * (4.3 + draft));
         float alpha = horizontal * veil * smoothstep(0.0, .06, height)
-          * (1.0 - smoothstep(.63, 1.0, vUv.y)) * .125 * uIntensity;
+          * (1.0 - smoothstep(.63, 1.0, vUv.y)) * .125 * uIntensity * uFog;
         gl_FragColor = vec4(.36, .39, .43, alpha);
         #include <colorspace_fragment>
       }

@@ -65,9 +65,20 @@ body[data-running=true] .scene-status i { background: #e4cda0; }
 .environment-control { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-bottom: 1px solid #a8bdb92c; padding-bottom: 6px; margin-bottom: 8px; color: #afbfbe; font-size: 12px; }
 .environment-control select { font-size: 13px; min-height: 29px; color: #e1eceb; border: 1px solid #82999442; border-radius: 3px; background: #101719; padding: 2px 6px 2px 8px; }
 @media (pointer: coarse) { .environment-control select { font-size: 16px; } }
-.weather-light { position: relative; border-top: 1px solid #a8bdb92c; color: #d4e0e0; }
-.weather-light summary { width: fit-content; padding: 5px 0 1px; color: #b8c9c8; cursor: pointer; font-size: 12px; }
-.weather-light summary:hover,.weather-light[open] summary { color: #eef6f3; }
+.scene-folds { position: relative; display: flex; align-items: start; gap: 19px; border-top: 1px solid #a8bdb92c; }
+:is(.weather-light,.scene-tuning) { min-width: 0; color: #d4e0e0; }
+:is(.weather-light,.scene-tuning) .light-controls { max-height: min(54svh,415px); overflow-y: auto; }
+.rain-presets { grid-column: 1/-1; min-width: 0; margin: 0; padding: 4px 0 2px; border: 0; display: grid; grid-template-columns: repeat(3,1fr); gap: 5px; }
+.rain-presets legend { padding: 0; margin: 0 0 3px; color: #b8cbcd; font-size: 12px; }
+.rain-presets button { min-height: 31px; border: 1px solid #82999444; background: #121a1a; color: #becdcd; border-radius: 3px; font-size: 13px; }
+.rain-presets button[aria-pressed=true] { background: #b7ceca23; color: #f0faf8; border-color: #b8d0cc86; }
+.tuning-controls { row-gap: 9px; }
+.tuning-controls .resident-choice { color: #efc5a2; }
+.resident-compat { grid-column: 1/-1; color: #a6b5b9; font-size: 11px; grid-row: 5; }
+.tuning-reset { place-self: end; padding: 6px 0; border: 0; background: transparent; color: #bbc9c8; font-size: 12px; }
+.tuning-reset:hover,.rain-presets button:hover { color: #fff; }
+:is(.weather-light,.scene-tuning) summary { width: fit-content; padding: 5px 0 1px; color: #b8c9c8; cursor: pointer; font-size: 12px; }
+:is(.weather-light,.scene-tuning) summary:hover,:is(.weather-light,.scene-tuning)[open] summary { color: #eef6f3; }
 .light-controls { position: absolute; z-index: 3; bottom: calc(100% + 8px); inset-inline: -1px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; padding: 11px 12px; border: 1px solid #abbfc070; border-radius: 4px; background: #10181adb; box-shadow: 0 8px 23px #03050788; backdrop-filter: blur(3px); }
 .light-choice,.light-message { display: grid; gap: 4px; font-size: 12px; }
 .light-message { grid-column: 1/-1; }
@@ -239,3 +250,5 @@ body[data-rain-effects=off] .window-frame { display: none; }
 }
 
 @media (max-width: 820px) { .light-message input,.light-choice select { font-size: 16px; } }
+
+@media (pointer: coarse) { .scene-folds summary { min-height: 32px; padding-top: 7px; } }

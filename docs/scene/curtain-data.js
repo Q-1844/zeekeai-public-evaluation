@@ -1,5 +1,5 @@
 import { clamp, seeded } from "./math.js?v=4";
-import { LIGHT_SHAPES, halfOffset, lightCenter, lightHeight, lightWidth, textCoverage } from "./projection-mask.js?v=10";
+import { LIGHT_SHAPES, halfOffset, lightCenter, lightHeight, lightWidth, textCoverage } from "./projection-mask.js?v=11";
 
 export const heartPosition = [1.05, -15.8];
 const width = lightWidth;
@@ -15,12 +15,13 @@ export function makeCurtainData(compact = false) {
 
   for (let index = 0; index < count; index++) {
     const spread = random() < .60 ? 8.65 : 14.55;
-    const x = (random() * 2 - 1) * spread;
-    const z = (random() + random() - 1) * 3.25;
+    const lane = (index * .61803398875 + random() * .028) % 1;
+    const x = (lane * 2 - 1) * spread;
+    const z = (random() + random() - 1) * 2.72;
     const roof = 17 + random() * 4.6;
     const speed = 5.9 + random() * 5.3;
     const trail = .37 + random() ** 1.3 * 1.26;
-    locations.set([x, z, random()], index * 3);
+    locations.set([x, z, (index * .7548776662 + random() * .12) % 1], index * 3);
     fall.set([roof, speed / roof, trail, .017 + random() * .017], index * 4);
     appearance.set([.41 + random() ** 1.4 * .96, random()], index * 2);
   }
@@ -60,36 +61,40 @@ function shapeDistance(shape, u, v, localX) {
   }
 }
 
-export function projectedLight(x, y, z, size, shapes, textPixels) {
-  const depth = (1 - z * .017) * size;
-  const vertical = (y - center + z * .045) / (height * depth);
+export function projectedLight(x, y, z, size, shapes, textPixels, contrast = 1, eyeDistance = 38.6) {
+  const depth = 1 - z / eyeDistance;
+  const maskX = (x + heartPosition[0]) / depth - heartPosition[0];
+  const maskY = (y - 5.8) / depth + 5.8;
+  const vertical = (maskY - center) / (height * size);
+  const softness = clamp(1.14 - .37 * (contrast - 1), .63, 1.35);
   let edge = 0;
   let coverage = 0;
   let gain = .93;
   for (const [shape, weight] of shapes) {
     let distance;
     if (shape === "text") {
-      const inkDepth = (1 - z * .026) * size;
-      const ink = textCoverage(textPixels, .5 + x / (19.4 * inkDepth), .5 + (y - center + z * .055) / (5.8 * inkDepth));
+      const ink = textCoverage(textPixels, .5 + maskX / (19.4 * size), .5 + (maskY - center) / (5.8 * size));
       distance = .21 * (1 - 2 * ink);
-      gain += .49 * weight;
+      gain += .94 * weight;
     } else {
-      const localX = x - (shape === "half" ? halfOffset : 0);
-      distance = shapeDistance(shape, localX / (width * depth), vertical, localX);
+      const localX = maskX - (shape === "half" ? halfOffset : 0);
+      distance = shapeDistance(shape, localX / (width * size), vertical, localX);
     }
     edge += clamp(distance, -.21, .21) * weight;
-    coverage += (1 - smooth(-.058, .052, distance)) * weight;
+    coverage += (1 - smooth(-.048 * softness, .038 * softness, distance)) * weight;
   }
   const shaped = 1 - smooth(-.095, .080, edge);
   const spill = Math.exp(-((x / (6.6 + Math.max(0, 5.3 - y) * .22)) ** 4) - (z / 2.65) ** 2)
     * (1 - clamp((y - 4.2) / 3.4, 0, 1));
-  return .026 + (.64 * coverage + .36 * shaped) * gain + spill * .15;
+  return .026 + (.72 * coverage + .28 * shaped) * gain * contrast + spill * .15;
 }
 
 const mode = shape => LIGHT_SHAPES.indexOf(shape);
 
 export const PROJECTION_LIGHT = /* glsl */ `
   uniform float uLightSize;
+  uniform float uMaskContrast;
+  uniform float uMaskDistance;
   uniform float uLightWeights[${LIGHT_SHAPES.length}];
   uniform sampler2D uLightMask;
 
@@ -118,32 +123,34 @@ export const PROJECTION_LIGHT = /* glsl */ `
   }
 
   float projectedLight(vec3 point) {
-    float depth = (1.0 - point.z * .017) * uLightSize;
-    float vertical = (point.y - ${center} + point.z * .045) / (${height} * depth);
+    float depth = 1.0 - point.z / uMaskDistance;
+    vec2 maskPoint = vec2(-${heartPosition[0]},5.8)
+      + (point.xy - vec2(-${heartPosition[0]},5.8)) / depth;
+    float vertical = (maskPoint.y - ${center}) / (${height} * uLightSize);
+    float softness = clamp(1.14 - .37 * (uMaskContrast - 1.0), .63, 1.35);
     float edge = 0.0, coverage = 0.0, gain = .93;
     for (int shape = 0; shape < ${LIGHT_SHAPES.length}; shape++) {
       float weight = uLightWeights[shape];
       if (weight <= .0001) continue;
       float distance;
       if (shape == ${mode("text")}) {
-        float inkDepth = (1.0 - point.z * .026) * uLightSize;
-        vec2 ink = .5 + vec2(point.x / 19.4, (point.y - ${center} + point.z * .055) / 5.8) / inkDepth;
+        vec2 ink = .5 + vec2(maskPoint.x / 19.4, (maskPoint.y - ${center}) / 5.8) / uLightSize;
         float mask = 0.0;
         if (all(greaterThan(ink, vec2(0))) && all(lessThan(ink, vec2(1)))) mask = texture2D(uLightMask, ink).a;
         distance = .21 * (1.0 - 2.0 * mask);
-        gain += .49 * weight;
+        gain += .94 * weight;
       } else {
-        float localX = point.x - (shape == ${mode("half")} ? ${halfOffset} : 0.0);
-        distance = shapeDistance(shape, vec2(localX / (${width} * depth), vertical), localX);
+        float localX = maskPoint.x - (shape == ${mode("half")} ? ${halfOffset} : 0.0);
+        distance = shapeDistance(shape, vec2(localX / (${width} * uLightSize), vertical), localX);
       }
       edge += clamp(distance, -.21, .21) * weight;
-      coverage += (1.0 - smoothstep(-.058, .052, distance)) * weight;
+      coverage += (1.0 - smoothstep(-.048 * softness, .038 * softness, distance)) * weight;
     }
     float shaped = 1.0 - smoothstep(-.095, .080, edge);
     float pool = exp(-pow(abs(point.x) / (6.6 + max(0.0, 5.3 - point.y) * .22), 4.0));
     float spill = pool * exp(-point.z * point.z / (2.65 * 2.65))
       * (1.0 - clamp((point.y - 4.2) / 3.4, 0.0, 1.0));
-    return .026 + mix(coverage, shaped, .36) * gain + spill * .15;
+    return .026 + mix(coverage, shaped, .28) * gain * uMaskContrast + spill * .15;
   }
 `;
 

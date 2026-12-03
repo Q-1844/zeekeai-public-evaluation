@@ -1,15 +1,17 @@
 import * as THREE from "../vendor/three/three.module.min.js";
-import { createRainVolume, createRipples } from "./rain-volume.js?v=10";
-import { createWater } from "./water.js?v=11";
-import { createSky, createMist } from "./sky.js?v=9";
-import { createCurtainHaze, createCurtainSpray } from "./curtain-light.js?v=10";
-import { heartPosition } from "./curtain-data.js?v=10";
+import { createRainVolume, createRipples } from "./rain-volume.js?v=11";
+import { createWater } from "./water.js?v=12";
+import { createSky, createMist } from "./sky.js?v=10";
+import { createCurtainHaze, createCurtainSpray } from "./curtain-light.js?v=11";
+import { heartPosition } from "./curtain-data.js?v=11";
 import { WetGlass } from "./wet-glass.js?v=10";
 import { PanelOptics } from "./panel-optics.js?v=8";
 import { clamp } from "./math.js?v=5";
+import { ResidentStage } from "./actors/resident-stage.js?v=1";
+import { DEFAULT_TUNING } from "./rain-tuning.js?v=1";
 import { EnvironmentWorld } from "./environment-world.js?v=1";
-import { createCampfire, fireFlicker } from "./campfire.js?v=9";
-import { DEFAULT_PROJECTION, lightWeights, paintTextMask, viewSetup } from "./projection-mask.js?v=10";
+import { createCampfire, fireFlicker } from "./campfire.js?v=10";
+import { DEFAULT_PROJECTION, lightWeights, paintTextMask, viewSetup } from "./projection-mask.js?v=11";
 
 export class WebGLWorld {
   constructor(root, compact, onLost) {
@@ -45,6 +47,7 @@ export class WebGLWorld {
     this.wide = this.makeWide();
     this.heart = this.makeHeart();
     this.fire = createCampfire(compact);
+    this.resident = new ResidentStage(compact);
     this.maskCanvas = document.createElement("canvas");
     this.maskCanvas.width = 768;
     this.maskCanvas.height = 192;
@@ -52,8 +55,9 @@ export class WebGLWorld {
     this.mask.generateMipmaps = false;
     this.mask.minFilter = THREE.LinearFilter;
     this.heart.rain.material.uniforms.uLightMask.value = this.mask;
-    this.scene.add(this.sky.mesh, this.water.mesh, this.wide.group, this.heart.group, this.fire.group, this.environment.group);
+    this.scene.add(this.sky.mesh, this.water.mesh, this.wide.group, this.heart.group, this.fire.group, this.environment.group, this.resident.group);
     this.setProjection(DEFAULT_PROJECTION);
+    this.setTuning(DEFAULT_TUNING);
     this.sky.material.uniforms.uCurtain.value = .80;
     this.glass.material.uniforms.uLight.value = .72;
 
@@ -70,7 +74,7 @@ export class WebGLWorld {
     const air = createMist();
     const group = new THREE.Group();
     group.add(rain.mesh, ripples.mesh, air.mesh);
-    return { group, rain, ripples, parts: [rain, ripples, air] };
+    return { group, rain, mist: air, parts: [rain, ripples, air] };
   }
 
   makeHeart() {
@@ -83,14 +87,16 @@ export class WebGLWorld {
     volume.add(rain.mesh, ripples.mesh, spray.mesh);
     const group = new THREE.Group();
     group.add(volume, haze.mesh);
-    return { group, rain, parts: [rain, ripples, spray, haze] };
+    return { group, rain, mist: haze, parts: [rain, ripples, spray, haze] };
   }
 
   resize(width, height) {
     this.viewport = { width, height };
     this.environment.setPortrait(width < height);
+    this.resident.resize(width,height);
     this.camera.aspect = width / Math.max(1, height);
     const view = viewSetup(width, height);
+    this.heart.rain.material.uniforms.uMaskDistance.value = view.distance - heartPosition[1];
     this.camera.fov = view.fov;
     this.camera.position.set(0, view.height, view.distance);
     this.camera.lookAt(.45, view.aim, -12);
@@ -117,6 +123,19 @@ export class WebGLWorld {
     this[layer].group.visible = strength > 0;
   }
 
+  setResident(mode) {
+    this.resident.setMode(mode);
+  }
+
+  setTuning(tuning) {
+    this.tuning = tuning;
+    const rain = this.heart.rain;
+    rain.material.uniforms.uStreakLength.value = tuning.length;
+    rain.material.uniforms.uMaskContrast.value = tuning.contrast;
+    rain.mesh.geometry.instanceCount = Math.round(rain.data.count * tuning.density);
+    for (const layer of [this.heart, this.wide]) layer.mist.material.uniforms.uFog.value = tuning.mist;
+  }
+
   setProjection(settings) {
     const light = this.heart.rain.material.uniforms;
     light.uLightSize.value = settings.size;
@@ -136,7 +155,10 @@ export class WebGLWorld {
     this.environment.mix(environment, sky, this.water.material.uniforms,
       this.wide.rain.material.uniforms, this.glass.material.uniforms);
     this.heart.rain.material.uniforms.uLightWeights.value = weights;
+    this.wide.rain.material.uniforms.uQuietWindow.value =
+      Math.min(.74,.41 + (this.tuning.contrast - 1) * .38) * Math.min(1,this.intensity.heart);
     const water = this.water.material.uniforms;
+    this.resident.update(instant ? 0 : delta,this.renderer.getPixelRatio(),this.intensity.wide,water);
     water.uTime.value = time;
     water.uIntensity.value = this.intensity.wide;
     water.uHeart.value = this.intensity.heart;
@@ -166,6 +188,7 @@ export class WebGLWorld {
       for (const part of weather.parts) part.dispose();
     }
     this.fire.dispose();
+    this.resident.dispose();
     this.mask.dispose();
     this.water.dispose();
     this.sky.dispose();

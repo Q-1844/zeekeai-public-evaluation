@@ -1,15 +1,15 @@
 import * as THREE from "../vendor/three/three.module.min.js";
 import { Reflector } from "../vendor/three/Reflector.js";
 import { ENVIRONMENT_SKY } from "./environment-sky.js?v=1";
-import { SKY_LIGHT } from "./sky.js?v=9";
-import { CURTAIN_CONTACT } from "./curtain-data.js?v=10";
+import { SKY_LIGHT } from "./sky.js?v=10";
+import { CURTAIN_CONTACT } from "./curtain-data.js?v=11";
 
 /* The licensed upstream planar Reflector renders the actual scene from a
    mirrored camera. This material adds original, low-amplitude water motion
    instead of stretching an image or faking a reflection with a CSS gradient. */
 const WATER_SHADER={
   name:"ZeekeRainWater",
-  uniforms:{color:{value:null},tDiffuse:{value:null},textureMatrix:{value:null},uTime:{value:0},uIntensity:{value:.85},uHeart:{value:0},uLightSize:{value:1},uFire:{value:0},uFirePosition:{value:new THREE.Vector2()},uEnvironment:{value:new THREE.Vector4(1,0,0,0)},uSwell:{value:1}},
+  uniforms:{color:{value:null},tDiffuse:{value:null},textureMatrix:{value:null},uTime:{value:0},uIntensity:{value:.85},uHeart:{value:0},uLightSize:{value:1},uFire:{value:0},uFirePosition:{value:new THREE.Vector2()},uEnvironment:{value:new THREE.Vector4(1,0,0,0)},uSwell:{value:1},uEmberHeat:{value:0},uEmberPoint:{value:new THREE.Vector2()}},
   vertexShader:/* glsl */`
     uniform mat4 textureMatrix;
     varying vec4 vReflection;
@@ -31,6 +31,8 @@ const WATER_SHADER={
     uniform vec2 uFirePosition;
     uniform vec4 uEnvironment;
     uniform float uSwell;
+    uniform float uEmberHeat;
+    uniform vec2 uEmberPoint;
     varying vec4 vReflection;
     varying vec3 vWorld;
     ${SKY_LIGHT}
@@ -71,6 +73,13 @@ const WATER_SHADER={
       float ember=exp(-dot(fromFire,fromFire));
       base+=vec3(.125,.044,.012)*ember*uFire*(.45+.55*grain);
 
+      if (uEmberHeat > .001) {
+        vec2 fromEmber = (p-uEmberPoint) / vec2(1.95,1.62);
+        float r = length(fromEmber);
+        float halo = exp(-r*r*1.30);
+        float shimmer = .68 + .19*a + .13*b;
+        base += vec3(.045,.016,.005) * halo * uEmberHeat * shimmer;
+      }
       float grazing = mix(smoothstep(.015,.058,view.y),smoothstep(.022,.074,view.y),uEnvironment.x);
       if (grazing < 1.0) {
         vec3 incidentSky=atmosphereRadiance(vec3(-view.x,view.y,-view.z),uEnvironment,.80,uTime);
