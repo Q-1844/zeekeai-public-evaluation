@@ -1,4 +1,5 @@
 import { seeded } from "./math.js?v=4";
+import { ENVIRONMENTS } from "./environment.js?v=1";
 
 /* Local, optional sound. No recordings, microphone access, or network reads.
    A low-amplitude, filtered noise bed is intended as texture, not playback of
@@ -9,9 +10,10 @@ export function createAtmosphereAudio() {
   function configure() {
     if (!ctx || ctx.state === "closed") return;
     const now = ctx.currentTime;
-    high.frequency.setTargetAtTime(mode === "rain" ? 170 : 36,now,.2);
-    low.frequency.setTargetAtTime(mode === "rain" ? 2400 : 320,now,.25);
-    gain.gain.setTargetAtTime(wanted ? (mode === "rain" ? .095 : .065) : 0,now,.14);
+    const [bass, treble, volume] = (ENVIRONMENTS[mode] ?? ENVIRONMENTS.rain).sound;
+    high.frequency.setTargetAtTime(bass,now,.28);
+    low.frequency.setTargetAtTime(treble,now,.36);
+    gain.gain.setTargetAtTime(wanted ? volume : 0,now,.16);
   }
   function init() {
     if (!Audio || ctx) return;

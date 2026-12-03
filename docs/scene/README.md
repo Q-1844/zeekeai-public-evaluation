@@ -1,12 +1,15 @@
 # 雨中实验室 V2
 
+「环境」可切换静水夜雨、松谷雨雾、雾港灯火和极光静湾。远山、树线、港口和灯塔使用程序绘制的分层背景，位于不同景深，天空光、地景和水色随环境一同切换。雨势、投影和篝火可以自由组合，选择保存在当前浏览器。环境声音默认静音，开启后会随环境调整音色。
+
 观测台使用混合雨景。雨势滑杆分别控制投影雨和全景雨，拉到零可关闭该层。在「投影与篝火」中可以选择整颗心、半颗心、月牙、光环、星芒、山脊和一行自定义文字，并将光束调到 70%–180%。切换时，光阑轮廓和水中倒影同步过渡，连续切换从当前轮廓接续。暂停或启用减少动态效果时直接应用所选形状。光束照亮连续下落的雨滴，离开光束后雨滴继续落入水面。水面由镜像相机实时绘制倒影，水纹随时间改变采样位置。可选的水边篝火与雨景同时出现，火焰、余烬和暖光也有倒影。
 
 窗面始终覆有水珠。玻璃仅在各个水珠的覆盖范围内合成折射，整张三维雨景使用相同分辨率的场景纹理。玻璃水珠使用弯曲的采样坐标、明暗弧线和高光表现折射。滑落水珠会收集较小的附着水珠，改变大小和速度，并留下逐渐消失的水痕。表单与文字在独立的可交互层，参与焦点管理与标准键盘输入。
 
 | 模块 | 职责 |
 | --- | --- |
-| `controller.js` | 雨势、投影设置、声音、沉浸、暂停与特效开关 |
+| `controller.js` | 环境、雨势、投影、声音、沉浸与特效开关 |
+| `environment*.js` | 环境切换、天空光照、程序绘制的远景及其两种渲染路径 |
 | `webgl-world.js` | 透视相机、三维场景、尺寸与资源管理 |
 | `rain-data.js` / `rain-volume.js` | 三维粒子实例、局部照明和落地波纹 |
 | `curtain-data.js` / `curtain-light.js` | 连续雨场与投影采样、落水光区、薄雾和溅珠 |
@@ -31,4 +34,4 @@
 
 ## 参考
 
-研究了 [Rainform](https://github.com/afterimage-lab/Rainform) 的分层降雨、落水相位与波纹，也参考了 [Garg 与 Nayar 的雨丝渲染研究](https://doi.org/10.1145/1141911.1141985) 对雨滴亮度形态的分析，以及 [Lucas Bebber 的 RainEffect](https://tympanus.net/codrops/2015/11/04/rain-water-effect-experiments/) 的水珠汇聚、滑落和视图取样。这两项参考的源码和资产均未引入。面板边缘折射参考了 [Kube 的浏览器玻璃实验](https://kube.io/blog/liquid-glass-css-svg/)，并直接用渲染纹理与 WebGL 实现。渲染依赖为仓库原有的 [Three.js r165](https://github.com/mrdoob/three.js/tree/r165)，授权见 `../vendor/three/LICENSE`。标题的字体子集来自 Noto Serif CJK SC，授权见 `../type/OFL.txt`。水面与投影参考了 [Three.js Reflector](https://threejs.org/docs/pages/Reflector.html) 和 [SpotLight 光阑](https://threejs.org/docs/pages/SpotLight.html)。篝火参考 [The Book of Shaders 的分形噪声讲解](https://thebookofshaders.com/13/) 以及 [Three.js Demos 的体积火焰](https://threejsdemos.com/demos/shaders/fire)，采用独立实现。
+研究了 [Rainform](https://github.com/afterimage-lab/Rainform) 的分层降雨、落水相位与波纹，也参考了 [Garg 与 Nayar 的雨丝渲染研究](https://doi.org/10.1145/1141911.1141985) 对雨滴亮度形态的分析，以及 [Lucas Bebber 的 RainEffect](https://tympanus.net/codrops/2015/11/04/rain-water-effect-experiments/) 的水珠汇聚、滑落和视图取样。这两项参考的源码和资产均未引入。面板边缘折射参考了 [Kube 的浏览器玻璃实验](https://kube.io/blog/liquid-glass-css-svg/)，并直接用渲染纹理与 WebGL 实现。渲染依赖为仓库原有的 [Three.js r165](https://github.com/mrdoob/three.js/tree/r165)，授权见 `../vendor/three/LICENSE`。标题的字体子集来自 Noto Serif CJK SC，授权见 `../type/OFL.txt`。水面与投影参考了 [Three.js Reflector](https://threejs.org/docs/pages/Reflector.html) 和 [SpotLight 光阑](https://threejs.org/docs/pages/SpotLight.html)。篝火参考 [The Book of Shaders 的分形噪声讲解](https://thebookofshaders.com/13/) 以及 [Three.js Demos 的体积火焰](https://threejsdemos.com/demos/shaders/fire)，采用独立实现。环境实现参考了 [Three.js 海面示例](https://github.com/mrdoob/three.js/blob/dev/examples/webgl_shaders_ocean.html) 的天空与水面关系。远景和天空着色均为项目自绘。

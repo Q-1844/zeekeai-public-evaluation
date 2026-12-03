@@ -1,11 +1,12 @@
-import { FallbackWorld } from "./fallback-world.js?v=10";
-import { createAtmosphereAudio } from "./audio.js?v=4";
+import { FallbackWorld } from "./fallback-world.js?v=11";
+import { createAtmosphereAudio } from "./audio.js?v=5";
+import { EnvironmentBlend, environmentKey } from "./environment.js?v=1";
 import { clamp } from "./math.js?v=4";
 import { LightTransition, projectionSettings } from "./projection-mask.js?v=10";
 
 const $=id=>document.getElementById(id);
 const root=$("rain-world"),fallbackCanvas=$("rain-fallback"),motionButton=$("scene-motion"),soundButton=$("scene-sound"),focusButton=$("scene-focus");
-const effectsButton=$("scene-effects");
+const effectsButton=$("scene-effects"),environmentControl=$("scene-environment");
 const shapeControl=$("light-shape"), sizeControl=$("light-size"), messageControl=$("light-message"), fireControl=$("scene-fire");
 const sliders=[...document.querySelectorAll("[data-rain-layer]")];
 const projectionLabels={
@@ -20,7 +21,11 @@ async function init(){
   if(!root||!fallbackCanvas)return;
   const compact=innerWidth<820||matchMedia("(pointer:coarse)").matches;
   const fallback=new FallbackWorld(fallbackCanvas,compact);let world=fallback,webgl=null;
-  const audio=createAtmosphereAudio();audio.setMode("rain");
+  const audio=createAtmosphereAudio();
+  const initialEnvironment=environmentKey(read("zeeke.rain.environment"));
+  const atmosphere=new EnvironmentBlend(initialEnvironment);
+  environmentControl.value=initialEnvironment;
+  audio.setMode(initialEnvironment);
   let projection=projectionSettings();
   try{projection=projectionSettings(JSON.parse(read("zeeke.rain.projection")));}catch{}
   const light=new LightTransition(projection.shape);
@@ -82,6 +87,7 @@ async function init(){
     document.body.dataset.rainEffects=effects?"on":"off";
     effectsButton.setAttribute("aria-pressed",String(effects));
     motionButton.disabled=!effects;
+    environmentControl.disabled=!effects;
     for(const control of [...sliders,shapeControl,sizeControl,messageControl,fireControl])control.disabled=!effects;
   }
   function dimensions(){return {w:Math.max(1,root.clientWidth||innerWidth),h:Math.max(1,root.clientHeight||innerHeight)};}
@@ -102,7 +108,10 @@ async function init(){
     if(!effects||document.hidden)return;
     try{
       if(opticsOnly&&world===webgl)world.renderOptics(instant?0:delta);
-      else world.render(time,delta,instant,light.sample(performance.now()));
+      else {
+        const now=performance.now();
+        world.render(time,delta,instant,light.sample(now),atmosphere.sample(now));
+      }
     }
     catch(err){if(world===webgl){console.warn("3D atmosphere unavailable; using the local compatibility renderer.");useFallback();}else{console.warn("Rain compatibility renderer unavailable.");motion=false;renderMotion();}}
   }
@@ -138,6 +147,7 @@ async function init(){
       if(!frame){last=0;slowFrames=0;frame=requestAnimationFrame(tick);}
     }else{
       light.select(projection.shape,performance.now(),true);
+      atmosphere.select(environmentControl.value,performance.now(),true);
       if(layoutFrame)cancelAnimationFrame(layoutFrame);
       layoutFrame=0;
       if(frame)cancelAnimationFrame(frame);
@@ -155,6 +165,13 @@ async function init(){
   const observer=new MutationObserver(sync);
   for(const id of ["count-pending","count-running"])if($(id))observer.observe($(id),{childList:true,characterData:true,subtree:true});
   if($("active-run"))observer.observe($("active-run"),{attributes:true,attributeFilter:["data-active-model","data-completed-rounds","data-total-rounds","hidden"]});
+  environmentControl.addEventListener("change",()=>{
+    const key=environmentKey(environmentControl.value);
+    atmosphere.select(key,performance.now(),!shouldDraw());
+    audio.setMode(key);
+    save("zeeke.rain.environment",key);
+    if(!shouldDraw())paint(true);
+  });
   effectsButton.addEventListener("click",()=>{
     effects=!effects;save("zeeke.rain.effects.v2",effects?"on":"off");applyEffects();resize();reconcile();
   });
@@ -202,11 +219,11 @@ async function init(){
   // Keep the initial UI responsive and the fallback visible until the actual
   // GPU renderer has rendered a frame successfully.
   try{
-    const {WebGLWorld}=await import("./webgl-world.js?v=11");
+    const {WebGLWorld}=await import("./webgl-world.js?v=12");
     if(disposed)return;
     webgl=new WebGLWorld(root,compact,()=>{if(!disposed)useFallback();});
     const {w,h}=dimensions();webgl.resize(w,h);applyIntensity(webgl);webgl.setProjection(projection);
-    if(effects)webgl.render(time,.033,true,light.sample(performance.now()));
+    if(effects)webgl.render(time,.033,true,light.sample(performance.now()),atmosphere.sample(performance.now()));
     world=webgl;fallbackCanvas.hidden=true;setBackend("webgl");
   }catch(err){console.warn("3D atmosphere could not start; using the local compatibility renderer.",err);useFallback();}
 }

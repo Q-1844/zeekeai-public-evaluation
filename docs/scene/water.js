@@ -1,6 +1,7 @@
 import * as THREE from "../vendor/three/three.module.min.js";
 import { Reflector } from "../vendor/three/Reflector.js";
-import { SKY_LIGHT } from "./sky.js?v=8";
+import { ENVIRONMENT_SKY } from "./environment-sky.js?v=1";
+import { SKY_LIGHT } from "./sky.js?v=9";
 import { CURTAIN_CONTACT } from "./curtain-data.js?v=10";
 
 /* The licensed upstream planar Reflector renders the actual scene from a
@@ -8,7 +9,7 @@ import { CURTAIN_CONTACT } from "./curtain-data.js?v=10";
    instead of stretching an image or faking a reflection with a CSS gradient. */
 const WATER_SHADER={
   name:"ZeekeRainWater",
-  uniforms:{color:{value:null},tDiffuse:{value:null},textureMatrix:{value:null},uTime:{value:0},uIntensity:{value:.85},uHeart:{value:0},uLightSize:{value:1},uFire:{value:0},uFirePosition:{value:new THREE.Vector2()}},
+  uniforms:{color:{value:null},tDiffuse:{value:null},textureMatrix:{value:null},uTime:{value:0},uIntensity:{value:.85},uHeart:{value:0},uLightSize:{value:1},uFire:{value:0},uFirePosition:{value:new THREE.Vector2()},uEnvironment:{value:new THREE.Vector4(1,0,0,0)},uSwell:{value:1}},
   vertexShader:/* glsl */`
     uniform mat4 textureMatrix;
     varying vec4 vReflection;
@@ -28,9 +29,12 @@ const WATER_SHADER={
     uniform float uLightSize;
     uniform float uFire;
     uniform vec2 uFirePosition;
+    uniform vec4 uEnvironment;
+    uniform float uSwell;
     varying vec4 vReflection;
     varying vec3 vWorld;
     ${SKY_LIGHT}
+    ${ENVIRONMENT_SKY}
     ${CURTAIN_CONTACT}
     float hash(vec2 n){return fract(sin(dot(n,vec2(127.1,311.7)))*43758.5453);}
     void main(){
@@ -42,7 +46,7 @@ const WATER_SHADER={
       // Broken, mostly horizontal refraction bands leave the large-scale mirror image intact.
       float swell=sin(p.y*.84+sin(p.x*.47)*.43+uTime*.87);
       vec2 d=vec2(a*.48+b*.22,swell*.46+c*.12);
-      vec2 proj=vReflection.xy/max(.001,vReflection.w)+d*vec2(.0060,.0033)*(.40+nearFade*.57)*(.65+uIntensity*.54);
+      vec2 proj=vReflection.xy/max(.001,vReflection.w)+d*vec2(.0060,.0033)*uSwell*(.40+nearFade*.57)*(.65+uIntensity*.54);
       vec2 spread=vec2(.0026,.00055)*(.64+nearFade);
       vec3 mirror=texture2D(tDiffuse,clamp(proj,vec2(.002),vec2(.998))).rgb*.66;
       mirror+=texture2D(tDiffuse,clamp(proj+spread,vec2(.002),vec2(.998))).rgb*.17;
@@ -67,8 +71,11 @@ const WATER_SHADER={
       float ember=exp(-dot(fromFire,fromFire));
       base+=vec3(.125,.044,.012)*ember*uFire*(.45+.55*grain);
 
-      vec3 incidentSky=skyRadiance(vec3(-view.x,view.y,-view.z),.80);
-      base=mix(incidentSky,base,smoothstep(.022,.074,view.y));
+      float grazing = mix(smoothstep(.015,.058,view.y),smoothstep(.022,.074,view.y),uEnvironment.x);
+      if (grazing < 1.0) {
+        vec3 incidentSky=atmosphereRadiance(vec3(-view.x,view.y,-view.z),uEnvironment,.80,uTime);
+        base=mix(incidentSky,base,grazing);
+      }
       gl_FragColor=vec4(base,1.0);
       #include <colorspace_fragment>
     }

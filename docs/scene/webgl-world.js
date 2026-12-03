@@ -1,12 +1,13 @@
 import * as THREE from "../vendor/three/three.module.min.js";
 import { createRainVolume, createRipples } from "./rain-volume.js?v=10";
-import { createWater } from "./water.js?v=10";
-import { createSky, createMist } from "./sky.js?v=8";
+import { createWater } from "./water.js?v=11";
+import { createSky, createMist } from "./sky.js?v=9";
 import { createCurtainHaze, createCurtainSpray } from "./curtain-light.js?v=10";
 import { heartPosition } from "./curtain-data.js?v=10";
 import { WetGlass } from "./wet-glass.js?v=10";
 import { PanelOptics } from "./panel-optics.js?v=8";
 import { clamp } from "./math.js?v=5";
+import { EnvironmentWorld } from "./environment-world.js?v=1";
 import { createCampfire, fireFlicker } from "./campfire.js?v=9";
 import { DEFAULT_PROJECTION, lightWeights, paintTextMask, viewSetup } from "./projection-mask.js?v=10";
 
@@ -21,7 +22,10 @@ export class WebGLWorld {
       powerPreference: compact ? "low-power" : "high-performance"
     });
     this.renderer.debug.checkShaderErrors = true;
-    this.renderer.debug.onShaderError = () => { throw new Error("Atmosphere shader could not compile"); };
+    this.renderer.debug.onShaderError = (gl, program, vertex, fragment) => {
+      const report = [gl.getProgramInfoLog(program), gl.getShaderInfoLog(vertex), gl.getShaderInfoLog(fragment)];
+      throw new Error(report.filter(Boolean).join(" ") || "Atmosphere shader could not compile");
+    };
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.setClearColor(0x080e16);
     this.renderer.domElement.className = "webgl-rain";
@@ -35,6 +39,7 @@ export class WebGLWorld {
     this.water = createWater(compact, halfFloat);
     this.glass = new WetGlass(compact, halfFloat);
     this.sky = createSky();
+    this.environment = new EnvironmentWorld();
     this.optics = new PanelOptics(this.glass.target.texture);
     this.glass.scene.add(this.optics.mesh);
     this.wide = this.makeWide();
@@ -47,7 +52,7 @@ export class WebGLWorld {
     this.mask.generateMipmaps = false;
     this.mask.minFilter = THREE.LinearFilter;
     this.heart.rain.material.uniforms.uLightMask.value = this.mask;
-    this.scene.add(this.sky.mesh, this.water.mesh, this.wide.group, this.heart.group, this.fire.group);
+    this.scene.add(this.sky.mesh, this.water.mesh, this.wide.group, this.heart.group, this.fire.group, this.environment.group);
     this.setProjection(DEFAULT_PROJECTION);
     this.sky.material.uniforms.uCurtain.value = .80;
     this.glass.material.uniforms.uLight.value = .72;
@@ -83,6 +88,7 @@ export class WebGLWorld {
 
   resize(width, height) {
     this.viewport = { width, height };
+    this.environment.setPortrait(width < height);
     this.camera.aspect = width / Math.max(1, height);
     const view = viewSetup(width, height);
     this.camera.fov = view.fov;
@@ -124,7 +130,11 @@ export class WebGLWorld {
     }
   }
 
-  render(time, delta = .033, instant = false, weights = this.projectionWeights) {
+  render(time, delta = .033, instant = false, weights = this.projectionWeights, environment = [1, 0, 0, 0]) {
+    const sky = this.sky.material.uniforms;
+    sky.uTime.value = time;
+    this.environment.mix(environment, sky, this.water.material.uniforms,
+      this.wide.rain.material.uniforms, this.glass.material.uniforms);
     this.heart.rain.material.uniforms.uLightWeights.value = weights;
     const water = this.water.material.uniforms;
     water.uTime.value = time;
@@ -159,6 +169,7 @@ export class WebGLWorld {
     this.mask.dispose();
     this.water.dispose();
     this.sky.dispose();
+    this.environment.dispose();
     this.optics.dispose();
     this.glass.dispose();
     this.renderer.dispose();

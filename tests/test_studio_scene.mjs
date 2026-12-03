@@ -8,6 +8,8 @@ import { createSky, createMist } from "../docs/scene/sky.js";
 import { WetGlass } from "../docs/scene/wet-glass.js";
 import { LIGHT_SHAPES, LIGHT_TRANSITION_MS, LightTransition, lightWeights, projectionSettings, textCoverage } from "../docs/scene/projection-mask.js";
 import { createCampfire, fireFlicker } from "../docs/scene/campfire.js";
+import { ENVIRONMENT_KEYS, EnvironmentBlend, environmentKey } from "../docs/scene/environment.js";
+import { makeBackdrops } from "../docs/scene/environment-backdrops.js";
 import { FallbackWorld } from "../docs/scene/fallback-world.js";
 
 const heartLight = (x, y, z, size = 1, shape = "heart", mask) =>
@@ -33,6 +35,18 @@ for (const [shape, lit, dark] of [
   assert(heartLight(...lit, 0, 1, shape) > .70, shape);
   assert(heartLight(...dark, 0, 1, shape) < .15, shape);
 }
+assert.deepEqual(ENVIRONMENT_KEYS, ["rain", "pines", "harbor", "aurora"]);
+assert.equal(environmentKey("missing"), "rain");
+const environment = new EnvironmentBlend("rain");
+environment.select("pines", 0);
+const treeMix = environment.sample(485).slice();
+assert.deepEqual(Array.from(treeMix), [.5,.5,0,0]);
+environment.select("harbor", 485);
+assert.deepEqual(environment.sample(485), treeMix);
+assert.deepEqual(Array.from(environment.sample(1455)), [0,0,1,0]);
+environment.select("aurora", 1455, true);
+assert.deepEqual(Array.from(environment.sample(1455)), [0,0,0,1]);
+
 for (const compact of [false,true]) {
   const rain=makeRainData(compact), ripples=rippleData(rain,compact);
   assert.equal(rain.count,compact?2350:6500);
@@ -108,6 +122,11 @@ const context=new Proxy({createRadialGradient:()=>grad,createLinearGradient:()=>
   stroke(){draws++;},fillRect(){draws++;},lineTo(x,y){assert(Number.isFinite(x)&&Number.isFinite(y));lines++;},
   ellipse(x,y,r,ry){assert([x,y,r,ry].every(Number.isFinite));}},
   {get(target,key){return key in target?target[key]:()=>{};}});
+for (const [key, count] of Object.entries({ rain: 0, pines: 3, harbor: 3, aurora: 2 })) {
+  const backdrops = makeBackdrops(key, () => ({getContext: () => context}));
+  assert.equal(backdrops.length,count);
+  assert(backdrops.every(layer => layer.z < -35 && layer.height > 0 && layer.canvas.width === 1280));
+}
 globalThis.devicePixelRatio=3;
 for(const [w,h,compact] of [[1440,850,false],[390,844,true]]){
   const canvas={getContext:()=>context},renderer=new FallbackWorld(canvas,compact);

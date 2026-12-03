@@ -1,5 +1,6 @@
 import { makeRainData } from "./rain-data.js?v=8";
 import { projectedLight, heartPosition, makeCurtainData } from "./curtain-data.js?v=10";
+import { CanvasEnvironment } from "./environment-canvas.js?v=1";
 import { clamp, seeded, TAU } from "./math.js?v=4";
 import { DEFAULT_PROJECTION, LIGHT_SHAPES, lightWeights, paintTextMask, viewSetup } from "./projection-mask.js?v=10";
 
@@ -25,6 +26,7 @@ export class FallbackWorld {
     this.compact = compact;
     this.intensity = { heart: 1.08, wide: .59 };
     this.projection = DEFAULT_PROJECTION;
+    this.environment = new CanvasEnvironment();
     this.projectionWeights = lightWeights(DEFAULT_PROJECTION.shape);
     this.wide = sampleDrops(makeRainData(true), compact ? 650 : 1200);
     this.heart = sampleDrops(makeCurtainData(false), compact ? 2550 : 4850);
@@ -62,7 +64,7 @@ export class FallbackWorld {
     }
   }
 
-  render(time, delta, instant, weights = this.projectionWeights) {
+  render(time, delta, instant, weights = this.projectionWeights, environment = [1,0,0,0]) {
     const { ctx, width, height } = this;
     if (!ctx || !width || !height) return;
     const view = viewSetup(width, height);
@@ -76,14 +78,9 @@ export class FallbackWorld {
       return [width * .5 + (x - .45) * scale, height * .5 - (rise * cos + distance * sin) * scale, scale];
     };
     const [floorX, floorY, scale] = project(heartPosition[0], 0, heartPosition[1]);
-    const sky = ctx.createLinearGradient(0, 0, 0, height);
-    sky.addColorStop(0, "#060809");
-    sky.addColorStop(.63, "#101418");
-    sky.addColorStop(1, "#080c10");
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = "source-over";
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, width, height);
+    this.rainColor = this.environment.paint(ctx,width,height,project,time,environment);
 
     ctx.save();
     ctx.translate(floorX, floorY);
@@ -172,7 +169,7 @@ export class FallbackWorld {
     }
 
     const intensity = heart ? [.065, .18, .30, .43, .65] : [.027, .055, .105, .18, .26];
-    ctx.strokeStyle = heart ? "#d3d7da" : "#a5bac8";
+    ctx.strokeStyle = heart ? "#d3d7da" : this.rainColor;
     for (let level = 0; level < layers.length; level++) {
       ctx.lineWidth = .67 + .06 * level;
       ctx.globalAlpha = strength * intensity[level];

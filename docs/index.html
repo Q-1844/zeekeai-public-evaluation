@@ -9,11 +9,11 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'">
   <title>ZEEKEAI · 雨中实验室</title>
   <link rel="stylesheet" href="./styles/tokens.css?v=12">
-  <link rel="stylesheet" href="./styles/workspace.css?v=13">
+  <link rel="stylesheet" href="./styles/workspace.css?v=14">
   <link rel="stylesheet" href="./styles/editor.css?v=12">
   <script src="./dashboard.js?v=13" type="module"></script>
   <script src="./task-form.js?v=7" type="module"></script>
-  <script src="./scene/controller.js?v=15" type="module"></script>
+  <script src="./scene/controller.js?v=16" type="module"></script>
 </head>
 <body>
   <div id="rain-world" class="rain-world" aria-hidden="true" data-renderer="loading"><canvas id="rain-fallback" class="rain-fallback"></canvas></div>
@@ -59,6 +59,14 @@
       <section class="weather-window" aria-labelledby="scene-title">
         <div class="welcome"><h1 id="scene-title">雨中实验室</h1><div class="welcome-meta"><p class="scene-status"><i></i><span id="scene-status">正在读取运行状态</span></p><p id="sync-status" role="status">正在读取 GitHub 记录</p></div></div>
         <div class="weather-controls" id="scene-controls" aria-label="雨景设置">
+          <label class="environment-control" for="scene-environment"><span>环境</span>
+            <select id="scene-environment">
+              <option value="rain">静水夜雨</option>
+              <option value="pines">松谷雨雾</option>
+              <option value="harbor">雾港灯火</option>
+              <option value="aurora">极光静湾</option>
+            </select>
+          </label>
           <div class="weather-sliders">
             <label class="intensity-control"><span>心形雨</span><output for="scene-heart">108%</output><input id="scene-heart" data-rain-layer="heart" type="range" min="0" max="120" value="108" aria-label="心形雨"></label>
             <label class="intensity-control"><span>全景雨</span><output for="scene-wide">59%</output><input id="scene-wide" data-rain-layer="wide" type="range" min="0" max="120" value="59" aria-label="全景雨"></label>
