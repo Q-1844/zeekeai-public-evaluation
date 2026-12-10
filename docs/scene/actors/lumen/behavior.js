@@ -30,19 +30,27 @@ export function createLumenBehavior(region) {
     at=to;
   }
   function explore(index) {
-    function traverse(points) {
+    function traverse(points, stepSeconds=.55) {
       const track = shoreRoute(points);
       const to = points.at(-1);
       turn(track.frame(0).yaw);
       const steps = Math.max(3, Math.ceil(track.length / .39) + 1);
-      add("walk", steps * .55, {to, steps, track});
+      add("walk", steps * stepSeconds, {to, steps, track});
       at = to;
       yaw = track.frame(1).yaw;
     }
     const path = [at, ...region.trail];
     traverse(path);
     turn(.92);
-    add("watch-water", index === 0 ? 8.1 : 10.7);
+    add("watch-water", region.chapters ? 3.2 : index === 0 ? 8.1 : 10.7);
+    for (const chapter of region.chapters ?? []) {
+      traverse(chapter.points,.44);
+      turn(chapter.turn);
+      add(chapter.action);
+    }
+    for (const chapter of [...(region.chapters ?? [])].reverse()) {
+      traverse(chapter.points.slice().reverse(),.44);
+    }
     traverse(path.reverse());
   }
   function visit(goal,index) {
@@ -55,7 +63,7 @@ export function createLumenBehavior(region) {
     }
   }
   for(const [i,journey] of [["rain","lookout","seat"],["seat","rain","lookout"]].entries()){
-    add("survey",i===0?4.8:6.5);
+    add("survey",i===0?(region.chapters?3.2:4.8):6.5);
     for (const goal of journey) {
       visit(goal, i);
       if (goal === "rain" && region.trail?.length) explore(i);

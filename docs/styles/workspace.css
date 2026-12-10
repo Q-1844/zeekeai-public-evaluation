@@ -65,6 +65,7 @@ body[data-running=true] .scene-status i { background: #e4cda0; }
 .environment-control { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-bottom: 1px solid #a8bdb92c; padding-bottom: 6px; margin-bottom: 8px; color: #afbfbe; font-size: 12px; }
 .environment-control select { font-size: 13px; min-height: 29px; color: #e1eceb; border: 1px solid #82999442; border-radius: 3px; background: #101719; padding: 2px 6px 2px 8px; }
 .observer-control { padding-top: 1px; }
+.scene-location { margin-inline-start: auto; color: #bfcac4; white-space: nowrap; font-size: 11px; }
 @media (pointer: coarse) { .environment-control select { font-size: 16px; } }
 .scene-folds { position: relative; display: flex; align-items: start; gap: 19px; border-top: 1px solid #a8bdb92c; }
 :is(.weather-light,.scene-tuning) { min-width: 0; color: #d4e0e0; }

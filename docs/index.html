@@ -9,11 +9,11 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'">
   <title>ZEEKEAI · 雨中实验室</title>
   <link rel="stylesheet" href="./styles/tokens.css?v=12">
-  <link rel="stylesheet" href="./styles/workspace.css?v=17">
+  <link rel="stylesheet" href="./styles/workspace.css?v=18">
   <link rel="stylesheet" href="./styles/editor.css?v=12">
   <script src="./dashboard.js?v=13" type="module"></script>
   <script src="./task-form.js?v=7" type="module"></script>
-  <script src="./scene/controller.js?v=19" type="module"></script>
+  <script src="./scene/controller.js?v=20" type="module"></script>
 </head>
 <body>
   <div id="rain-world" class="rain-world" aria-hidden="true" data-renderer="loading"><canvas id="rain-fallback" class="rain-fallback"></canvas></div>
@@ -68,10 +68,12 @@
             </select>
           </label>
           <label class="environment-control observer-control" id="observer-control" for="scene-camera" hidden><span>镜头</span>
-            <select id="scene-camera">
+            <output id="scene-location" class="scene-location" aria-live="polite" hidden></output>
+            <select id="scene-camera" aria-label="镜头">
               <option value="vista">湖畔全景</option>
-              <option value="lumen">跟随微光旅人</option>
-              <option value="ember">跟随余烬</option>
+              <option value="lumen-side" data-subject="lumen">旅人侧视漫游</option>
+              <option value="lumen" data-subject="lumen">旅人近景</option>
+              <option value="ember" data-subject="ember">跟随余烬</option>
             </select>
           </label>
           <div class="weather-sliders">

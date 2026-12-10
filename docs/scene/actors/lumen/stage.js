@@ -1,6 +1,6 @@
 import * as THREE from "../../../vendor/three/three.module.min.js";
 import { createContactShadow } from "../resident-stage.js?v=2";
-import { createLumenBehavior } from "./behavior.js?v=2";
+import { createLumenBehavior } from "./behavior.js?v=3";
 import { createLumenModel } from "./model.js?v=1";
 import { makeLanding,shoreline } from "./ground.js?v=2";
 

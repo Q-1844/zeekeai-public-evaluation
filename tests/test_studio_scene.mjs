@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import * as THREE from "../docs/vendor/three/three.module.min.js";
 import { ObserverCamera } from "../docs/scene/observer-camera.js";
+import { createLandscape } from "../docs/scene/journey/landscape.js";
+import { JourneyWorld } from "../docs/scene/journey/world.js";
+import { expandShoreline, journeyMix, rainAt, stations, stationAt, trailZ } from "../docs/scene/journey/route.js";
 import { makeShoreWalk, shoreTrail } from "../docs/scene/actors/lumen/shore-walk.js";
 import { makeRainData, rippleData } from "../docs/scene/rain-data.js";
 import { makeCurtainData, projectedLight } from "../docs/scene/curtain-data.js";
@@ -136,6 +139,84 @@ assert.equal(traveler.sample(raintouch.start+raintouch.duration/2).open,1);
 const motion=traveler.route.find(item=>item.id==="walk");
 const walking=traveler.sample(motion.start+motion.duration*.52);
 assert(walking.velocity>.8 && Math.abs(walking.headY)>.02 && Number.isFinite(walking.swing));
+
+const expanded = createLumenBehavior(expandShoreline(shoreline));
+const landscape = createLandscape(new THREE.Vector3(100,100,100));
+const shoreRay=new THREE.Raycaster(new THREE.Vector3(),new THREE.Vector3(0,-1,0));
+const visited=new Set();
+let previousOnShore=expanded.sample(0);
+let previousRain=1;
+for(let frame=1;frame<Math.ceil(expanded.duration*32);frame++){
+  const current=expanded.sample(frame/32);
+  const place=stationAt(current.x);
+  visited.add(place.id);
+  assert(Math.hypot(current.x-previousOnShore.x,current.z-previousOnShore.z)<.041);
+  const wet=rainAt(current.x);
+  assert(Math.abs(wet-previousRain)<.011);
+  for(const [i,foot] of current.feet.entries()){
+    const before=previousOnShore.feet[i];
+    if(Math.abs(foot.y-current.y)<1e-8 && Math.abs(before.y-previousOnShore.y)<1e-8){
+      assert(Math.hypot(foot.x-before.x,foot.z-before.z)<.0001, "no foot sliding between stations");
+    }
+    if(frame%5 || foot.x> -12.3 || Math.abs(foot.y-current.y)>1e-8) continue;
+    for(const tip of [-.10,.22]){
+      shoreRay.ray.origin.set(foot.x+tip*Math.sin(foot.yaw),4,foot.z+tip*Math.cos(foot.yaw));
+      const hit=shoreRay.intersectObject(landscape.land)[0];
+      assert(hit && Math.abs(hit.point.y-current.y)<.022, "the new terrain supports heel and toe");
+    }
+  }
+  previousOnShore=current;
+  previousRain=wet;
+}
+assert.deepEqual([...visited],["rain","camp","dusk","wind"]);
+landscape.dispose();
+
+for(let x=5;x> -85;x-=.05){
+  const v=journeyMix(x,new THREE.Vector3());
+  assert(v.toArray().every(val=>val>=0 && val<=1));
+  assert(Math.abs(v.x+v.y+v.z+rainAt(x)-1)<1e-9);
+}
+assert.equal(rainAt(-15),1);
+assert.equal(rainAt(-26),0);
+
+const trailWorld=new JourneyWorld(new THREE.Vector3(100,100,100),true);
+const until = async predicate => {
+  for(let i=0;i<30 && !predicate();i++)await new Promise(resolve=>setTimeout(resolve,5));
+  assert(predicate());
+};
+const region = id=>trailWorld.areas.find(area=>area.id===id);
+trailWorld.update(0,0,0,1);
+assert(trailWorld.areas.every(area=>!area.pending && !area.scene));
+trailWorld.update(-12,-12,.4,1);
+await until(()=>region("camp").scene);
+assert.equal(trailWorld.location.id,"rain","camp preloads while the view is still in rain");
+trailWorld.update(-38,-38,2,1);
+await until(()=>region("dusk").scene);
+assert(region("camp").scene);
+trailWorld.update(-73,-73,3,1);
+await until(()=>region("wind").scene);
+assert(!region("camp").scene,"old props were released");
+assert.equal(trailWorld.location.id,"wind");
+trailWorld.dispose();
+
+const sideCamera=new THREE.PerspectiveCamera();
+const sideObserver=new ObserverCamera(sideCamera);
+sideObserver.resize(viewSetup(1200,740),1200/740);
+const firstStation=stations[1];
+const resident={x:firstStation.x,y:.189,z:trailZ(firstStation.x)};
+const liveSubjects=new Map([["lumen",resident]]);
+sideObserver.select("lumen-side",true);
+sideObserver.update(0,liveSubjects);
+assert(sideCamera.position.z-resident.z>12);
+assert(sideCamera.getWorldDirection(new THREE.Vector3()).x===0);
+const sideX=sideCamera.position.x;
+resident.x-=.2;
+sideObserver.update(.1,liveSubjects);
+assert.equal(sideCamera.position.x,sideX,"small motion stays within the shot");
+resident.x-=3;
+for(let i=0;i<120;i++)sideObserver.update(1/60,liveSubjects);
+assert(sideCamera.position.x<sideX-2);
+assert(sideCamera.getWorldDirection(new THREE.Vector3()).x===0);
 
 const actor = emberBehavior();
 const states = new Set();

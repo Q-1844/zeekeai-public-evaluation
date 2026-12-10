@@ -23,7 +23,7 @@ const vertex = /* glsl */ `
 const fragment = /* glsl */ `
   uniform sampler2D uScene;
   uniform vec2 uViewport;
-  uniform float uLight;
+  uniform float uLight,uWetness;
   varying vec2 vLocal;
   varying vec2 vCenter;
   varying vec2 vRadii;
@@ -32,7 +32,8 @@ const fragment = /* glsl */ `
     vec2 p = vLocal;
     p.x /= 1.0 + p.y * vShape.y;
     float d = length(p);
-    if (d > 1.14) discard;
+    float damp = mix(.09*smoothstep(.74,.96,vShape.w),1.0,uWetness);
+    if (d > 1.14 || damp < .004) discard;
     float blur = clamp(0.7 / max(vRadii.x * uViewport.x, 1.0), .045, .29);
     float mask = 1.0 - smoothstep(1.0 - blur, 1.0 + blur, d);
     vec2 at = vCenter + vec2(vLocal.x + vLocal.y * vShape.x, vLocal.y) * vRadii;
@@ -53,7 +54,7 @@ const fragment = /* glsl */ `
     vec3 bead = mix(outside, through, .83) * (.93 - darkArc * .75)
       + light * (specular * .36 + secondary * .115);
     float halo = (1.0 - smoothstep(.97, 1.13, d)) * (1.0 - mask) * .34;
-    gl_FragColor = vec4(mix(outside * .46, bead, mask), (mask + halo) * vShape.z);
+    gl_FragColor = vec4(mix(outside * .46, bead, mask), (mask + halo) * vShape.z * damp);
     #include <colorspace_fragment>
   }
 `;
@@ -88,7 +89,8 @@ export class WetGlass {
       uniforms: {
         uScene: { value: this.target.texture },
         uViewport: { value: new THREE.Vector2(1, 1) },
-        uLight: { value: 1 }
+        uLight: { value: 1 },
+        uWetness: { value: 1 }
       },
       vertexShader: vertex,
       fragmentShader: fragment,
@@ -173,7 +175,7 @@ export class WetGlass {
   }
 
   compose(renderer, dt, intensity) {
-    if (dt > 0) this.step(dt, intensity);
+    if (dt > 0 && this.material.uniforms.uWetness.value > .04) this.step(dt, intensity);
     let index = 0;
     const place = (x, y, radius, height, tilt, taper, opacity, polish) => {
       if (index === this.capacity) return;

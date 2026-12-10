@@ -1,5 +1,5 @@
 import { FallbackWorld } from "./fallback-world.js?v=12";
-import { createAtmosphereAudio } from "./audio.js?v=5";
+import { createAtmosphereAudio } from "./audio.js?v=6";
 import { EnvironmentBlend, environmentKey } from "./environment.js?v=1";
 import { clamp } from "./math.js?v=4";
 import { DEFAULT_TUNING, RAIN_PRESETS, rainTuning, residentMode } from "./rain-tuning.js?v=1";
@@ -8,7 +8,7 @@ import { LightTransition, projectionSettings } from "./projection-mask.js?v=11";
 const $=id=>document.getElementById(id);
 const root=$("rain-world"),fallbackCanvas=$("rain-fallback"),motionButton=$("scene-motion"),soundButton=$("scene-sound"),focusButton=$("scene-focus");
 const effectsButton=$("scene-effects"),environmentControl=$("scene-environment");
-const cameraControl=$("scene-camera"),cameraField=$("observer-control");
+const cameraControl=$("scene-camera"),cameraField=$("observer-control"),locationLabel=$("scene-location");
 const shapeControl=$("light-shape"), sizeControl=$("light-size"), messageControl=$("light-message"), fireControl=$("scene-fire");
 const sliders=[...document.querySelectorAll("[data-rain-layer]")];
 const projectionLabels={
@@ -63,7 +63,7 @@ async function init(){
   for(const control of residentControls)control.addEventListener("change",()=>{
     if(world===webgl)world.setResident(control.dataset.resident,control.value);
     save(control.dataset.storage,control.value);
-    if (control.value === "hidden" && cameraControl.value === control.dataset.resident) {
+    if (control.value === "hidden" && cameraControl.selectedOptions[0]?.dataset.subject === control.dataset.resident) {
       cameraControl.value = "vista";
       setCamera();
     }
@@ -166,13 +166,17 @@ async function init(){
       else {
         const now=performance.now();
         world.render(time,delta,instant,light.sample(now),atmosphere.sample(now));
+        if(world===webgl){
+          renderLocation();
+          if(audio.enabled)audio.setShore(webgl.journey.weights);
+        }
       }
     }
     catch(err){if(world===webgl){console.warn("3D atmosphere unavailable; using the local compatibility renderer.");useFallback();}else{console.warn("Rain compatibility renderer unavailable.");motion=false;renderMotion();}}
   }
   function useFallback(){
     if(webgl){try{webgl.dispose();}catch{}webgl=null;}
-    world=fallback;fallbackCanvas.hidden=false;setBackend("compatibility");
+    world=fallback;audio.setShore(null);fallbackCanvas.hidden=false;setBackend("compatibility");
     applyIntensity(world);world.setProjection(projection);world.setTuning(tuning);const {w,h}=dimensions();world.resize(w,h);paint(true);
   }
   function tick(now){
@@ -244,18 +248,34 @@ async function init(){
     });
   }
   soundButton.disabled=!audio.supported;
-  soundButton.addEventListener("click",async()=>{const enabled=await audio.setEnabled(!audio.enabled);soundButton.setAttribute("aria-pressed",String(enabled));soundButton.setAttribute("aria-label",enabled?"关闭环境声音":"开启环境声音");});
+  soundButton.addEventListener("click",async()=>{
+    if(world===webgl)audio.setShore(webgl.journey.weights);
+    const enabled=await audio.setEnabled(!audio.enabled);
+    soundButton.setAttribute("aria-pressed",String(enabled));
+    soundButton.setAttribute("aria-label",enabled?"关闭环境声音":"开启环境声音");
+  });
   function renderCameraControl(){
     cameraField.hidden = !focused || !effects || world !== webgl;
     for (const control of residentControls) {
-      const option = [...cameraControl.options].find(item => item.value === control.dataset.resident);
-      if (option) option.disabled = control.value === "hidden";
+      for (const option of cameraControl.options) {
+        if(option.dataset.subject===control.dataset.resident)option.disabled=control.value==="hidden";
+      }
+    }
+    renderLocation();
+  }
+  function renderLocation(){
+    const followsLumen = cameraControl.selectedOptions[0]?.dataset.subject === "lumen";
+    locationLabel.hidden = cameraField.hidden || !followsLumen;
+    if (!locationLabel.hidden && webgl?.journey.location) {
+      const name = webgl.journey.location.name;
+      if (locationLabel.value !== name) locationLabel.value = name;
     }
   }
   function setCamera(){
     if (world !== webgl || !webgl) return;
     world.setCamera(focused ? cameraControl.value : "vista", !shouldDraw());
     if (!shouldDraw()) paint(true);
+    else renderLocation();
   }
   cameraControl.addEventListener("change", setCamera);
   function setFocus(value){
@@ -297,9 +317,11 @@ async function init(){
   // Keep the initial UI responsive and the fallback visible until the actual
   // GPU renderer has rendered a frame successfully.
   try{
-    const {WebGLWorld}=await import("./webgl-world.js?v=15");
+    const {WebGLWorld}=await import("./webgl-world.js?v=16");
     if(disposed)return;
-    webgl=new WebGLWorld(root,compact,()=>{if(!disposed)useFallback();});
+    webgl=new WebGLWorld(root,compact,()=>{if(!disposed)useFallback();},()=>{
+      if(!disposed && !shouldDraw() && world===webgl)paint(true);
+    });
     const {w,h}=dimensions();webgl.resize(w,h);applyIntensity(webgl);webgl.setProjection(projection);webgl.setTuning(tuning);
     for(const control of residentControls)webgl.setResident(control.dataset.resident,control.value);
     if(effects)webgl.render(time,.033,true,light.sample(performance.now()),atmosphere.sample(performance.now()));

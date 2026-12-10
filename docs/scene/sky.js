@@ -1,5 +1,6 @@
 import * as THREE from "../vendor/three/three.module.min.js";
 import { ENVIRONMENT_SKY } from "./environment-sky.js?v=1";
+import { JOURNEY_SKY } from "./journey/sky.js?v=1";
 
 // Use the same analytic sky for the visible sky and for the far water.
 export const SKY_LIGHT = /* glsl */ `
@@ -21,17 +22,19 @@ export const SKY_LIGHT = /* glsl */ `
 export function createSky(){
   const geometry=new THREE.SphereGeometry(340,36,24);
   const material=new THREE.ShaderMaterial({
-    uniforms:{uCurtain:{value:0},uEnvironment:{value:new THREE.Vector4(1,0,0,0)},uTime:{value:0}},
+    uniforms:{uCurtain:{value:0},uEnvironment:{value:new THREE.Vector4(1,0,0,0)},uTime:{value:0},uJourney:{value:new THREE.Vector3()}},
     vertexShader:`varying vec3 vWorld; void main(){vWorld=(modelMatrix*vec4(position,1.0)).xyz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
     fragmentShader:`
       uniform float uCurtain;
       uniform vec4 uEnvironment;
       uniform float uTime;
+      uniform vec3 uJourney;
       varying vec3 vWorld;
       ${SKY_LIGHT}
       ${ENVIRONMENT_SKY}
+      ${JOURNEY_SKY}
       void main(){
-        gl_FragColor=vec4(atmosphereRadiance(normalize(vWorld-cameraPosition),uEnvironment,uCurtain,uTime),1.0);
+        gl_FragColor=vec4(shorelineSky(normalize(vWorld-cameraPosition),uEnvironment,uCurtain,uTime,uJourney),1.0);
         #include <colorspace_fragment>
       }`,side:THREE.BackSide,depthWrite:false,depthTest:false
   });

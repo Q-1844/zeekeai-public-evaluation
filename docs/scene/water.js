@@ -1,7 +1,8 @@
 import * as THREE from "../vendor/three/three.module.min.js";
 import { Reflector } from "../vendor/three/Reflector.js";
 import { ENVIRONMENT_SKY } from "./environment-sky.js?v=1";
-import { SKY_LIGHT } from "./sky.js?v=10";
+import { SKY_LIGHT } from "./sky.js?v=11";
+import { JOURNEY_SKY } from "./journey/sky.js?v=1";
 import { CURTAIN_CONTACT } from "./curtain-data.js?v=11";
 
 /* The licensed upstream planar Reflector renders the actual scene from a
@@ -9,7 +10,7 @@ import { CURTAIN_CONTACT } from "./curtain-data.js?v=11";
    instead of stretching an image or faking a reflection with a CSS gradient. */
 const WATER_SHADER={
   name:"ZeekeRainWater",
-  uniforms:{color:{value:null},tDiffuse:{value:null},textureMatrix:{value:null},uTime:{value:0},uIntensity:{value:.85},uHeart:{value:0},uLightSize:{value:1},uFire:{value:0},uFirePosition:{value:new THREE.Vector2()},uEnvironment:{value:new THREE.Vector4(1,0,0,0)},uSwell:{value:1},uEmberHeat:{value:0},uEmberPoint:{value:new THREE.Vector2()}},
+  uniforms:{color:{value:null},tDiffuse:{value:null},textureMatrix:{value:null},uTime:{value:0},uIntensity:{value:.85},uHeart:{value:0},uLightSize:{value:1},uFire:{value:0},uFirePosition:{value:new THREE.Vector2()},uEnvironment:{value:new THREE.Vector4(1,0,0,0)},uSwell:{value:1},uEmberHeat:{value:0},uEmberPoint:{value:new THREE.Vector2()},uJourney:{value:new THREE.Vector3()}},
   vertexShader:/* glsl */`
     uniform mat4 textureMatrix;
     varying vec4 vReflection;
@@ -33,10 +34,12 @@ const WATER_SHADER={
     uniform float uSwell;
     uniform float uEmberHeat;
     uniform vec2 uEmberPoint;
+    uniform vec3 uJourney;
     varying vec4 vReflection;
     varying vec3 vWorld;
     ${SKY_LIGHT}
     ${ENVIRONMENT_SKY}
+    ${JOURNEY_SKY}
     ${CURTAIN_CONTACT}
     float hash(vec2 n){return fract(sin(dot(n,vec2(127.1,311.7)))*43758.5453);}
     void main(){
@@ -48,14 +51,18 @@ const WATER_SHADER={
       // Broken, mostly horizontal refraction bands leave the large-scale mirror image intact.
       float swell=sin(p.y*.84+sin(p.x*.47)*.43+uTime*.87);
       vec2 d=vec2(a*.48+b*.22,swell*.46+c*.12);
-      vec2 proj=vReflection.xy/max(.001,vReflection.w)+d*vec2(.0060,.0033)*uSwell*(.40+nearFade*.57)*(.65+uIntensity*.54);
+      float windScale=mix(1.0,.62,uJourney.x)*mix(1.0,.72,uJourney.y)*mix(1.0,2.5,uJourney.z);
+      vec2 proj=vReflection.xy/max(.001,vReflection.w)+d*vec2(.0060,.0033)*uSwell*windScale*(.40+nearFade*.57)*(.65+uIntensity*.54);
       vec2 spread=vec2(.0026,.00055)*(.64+nearFade);
       vec3 mirror=texture2D(tDiffuse,clamp(proj,vec2(.002),vec2(.998))).rgb*.66;
       mirror+=texture2D(tDiffuse,clamp(proj+spread,vec2(.002),vec2(.998))).rgb*.17;
       mirror+=texture2D(tDiffuse,clamp(proj-spread,vec2(.002),vec2(.998))).rgb*.17;
       vec3 view=normalize(cameraPosition-vWorld);
       float fresnel=.27+.62*pow(1.0-max(view.y,0.0),3.0);
-      vec3 deep=color*(.46+.16*nearFade);
+      float place=uJourney.x+uJourney.y+uJourney.z;
+      vec3 tint=color*(1.0-place)+vec3(.012,.027,.046)*uJourney.x
+        +vec3(.151,.067,.053)*uJourney.y+vec3(.074,.12,.132)*uJourney.z;
+      vec3 deep=tint*(.46+.16*nearFade);
       vec3 base=mix(deep,mirror,fresnel)*(.91+.062*swell+.039*b);
 
       vec2 cell=floor(p*vec2(7.0,6.0));
@@ -82,7 +89,7 @@ const WATER_SHADER={
       }
       float grazing = mix(smoothstep(.015,.058,view.y),smoothstep(.022,.074,view.y),uEnvironment.x);
       if (grazing < 1.0) {
-        vec3 incidentSky=atmosphereRadiance(vec3(-view.x,view.y,-view.z),uEnvironment,.80,uTime);
+        vec3 incidentSky=shorelineSky(vec3(-view.x,view.y,-view.z),uEnvironment,.80,uTime,uJourney);
         base=mix(incidentSky,base,grazing);
       }
       gl_FragColor=vec4(base,1.0);

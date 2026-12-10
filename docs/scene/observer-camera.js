@@ -1,8 +1,9 @@
 import * as THREE from "../vendor/three/three.module.min.js";
 
 const follow = {
-  lumen: { sideways: 2.15, height: 2.85, distance: 6.9, aim: 1.13, fov: 39 },
-  ember: { sideways: -1.72, height: 2.49, distance: 6.4, aim: 1.24, fov: 38 }
+  lumen: { sideways: 2.15, height: 2.85, distance: 6.9, aim: 1.13, fov: 39, resident: "lumen" },
+  ember: { sideways: -1.72, height: 2.49, distance: 6.4, aim: 1.24, fov: 38, resident: "ember" },
+  "lumen-side": { sideways: 0, height: 3.61, distance: 12.95, aim: 1.78, fov: 38, resident: "lumen", sideView: true }
 };
 
 function shot() {
@@ -55,17 +56,35 @@ export class ObserverCamera {
     this.snap = snap;
   }
 
+  observation(observations) {
+    return Object.hasOwn(follow,this.selection) ? observations.get(follow[this.selection].resident) : null;
+  }
+
   update(delta, observations) {
-    const observation = Object.hasOwn(follow, this.selection) && observations.get(this.selection);
+    const observation = this.observation(observations);
     const mode = observation ? this.selection : "vista";
     const desired = this.desired;
     if (observation) {
-      const { sideways, height, distance, aim, fov } = follow[mode];
+      const { sideways, height, distance, aim, fov, sideView } = follow[mode];
       const { x, y, z } = observation;
       const portrait = this.aspect < 1;
       desired.position.set(x + sideways, y + height, z + distance + (portrait ? .85 : 0));
       desired.target.set(x + (portrait ? .04 : sideways * .20), y + aim - (portrait ? .21 : 0), z);
       desired.fov = fov + (portrait ? 5 : 0);
+      if (sideView) {
+        // Translate laterally with a small composition dead zone. Camera
+        // position and aim share the same X, keeping the glass view square
+        // to the shore even while the resident turns around.
+        const tracked = this.active === mode && !this.snap ? this.tracking.position.x : x;
+        const gap = x - tracked;
+        const rail = x - Math.sign(gap) * Math.min(Math.abs(gap), portrait ? .21 : .42);
+        desired.position.x = rail;
+        desired.target.x = rail;
+        if (portrait) {
+          desired.position.z += 1.55;
+          desired.target.y -= .24;
+        }
+      }
     } else {
       copy(desired, this.vista);
     }
@@ -81,6 +100,7 @@ export class ObserverCamera {
     const pose = this.tracking;
     pose.position.lerp(desired.position, 1 - Math.exp(-delta * 2.0));
     pose.target.lerp(desired.target, 1 - Math.exp(-delta * 3.1));
+    if (mode === "lumen-side") pose.target.x=pose.position.x;
     pose.fov = desired.fov;
     const duration = mode === "vista" ? 2.6 : 2.8;
     this.elapsed = Math.min(duration, this.elapsed + delta);

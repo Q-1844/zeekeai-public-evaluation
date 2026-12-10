@@ -60,6 +60,7 @@ uniform float uTime;
 uniform float uIntensity;
 uniform float uCurtain;
 uniform float uQuietWindow;
+uniform vec2 uDryEdge;
 uniform vec3 uSilver;
 uniform vec3 uHighlight;
 varying vec2 vUv;
@@ -113,7 +114,8 @@ void main(){
     alpha *= 1.0 - uQuietWindow * basin;
   }
   float density=smoothstep(vSeed*.77-.09,vSeed*.77+.13,uIntensity);
-  gl_FragColor=vec4(pigment*scintillation,clamp(alpha*density,0.0,.82));
+  float rain=uCurtain>.5 ? 1.0 : smoothstep(uDryEdge.x,uDryEdge.y,vWorld.x);
+  gl_FragColor=vec4(pigment*scintillation,clamp(alpha*density*rain,0.0,.82));
   #include <colorspace_fragment>
 }
 `;
@@ -133,7 +135,7 @@ export function createRainVolume(compact, curtain = false, data = curtain ? make
   g.setAttribute("aAppearance",new THREE.InstancedBufferAttribute(data.appearance,2));
   g.instanceCount=data.count;
   const material=new THREE.ShaderMaterial({
-    uniforms:{uTime:{value:0},uIntensity:{value:.85},uCurtain:{value:Number(curtain)},uStreakLength:{value:1},uQuietWindow:{value:0},uMaskContrast:{value:1},uMaskDistance:{value:38.6},uLightSize:{value:1},uLightWeights:{value:lightWeights("heart")},uLightMask:{value:null},uSilver:{value:new THREE.Color(0x9bb8ca)},uHighlight:{value:new THREE.Color(0xe8f5ff)}},
+    uniforms:{uTime:{value:0},uIntensity:{value:.85},uCurtain:{value:Number(curtain)},uStreakLength:{value:1},uQuietWindow:{value:0},uDryEdge:{value:new THREE.Vector2(-104,-100)},uMaskContrast:{value:1},uMaskDistance:{value:38.6},uLightSize:{value:1},uLightWeights:{value:lightWeights("heart")},uLightMask:{value:null},uSilver:{value:new THREE.Color(0x9bb8ca)},uHighlight:{value:new THREE.Color(0xe8f5ff)}},
     vertexShader:RAIN_VERTEX,fragmentShader:RAIN_FRAGMENT,transparent:true,depthWrite:false,depthTest:true,side:THREE.DoubleSide,blending:THREE.AdditiveBlending
   });
   const mesh=new THREE.Mesh(g,material);mesh.frustumCulled=false;mesh.renderOrder=4;
@@ -150,6 +152,7 @@ varying vec2 vUv;
 varying float vAge;
 varying float vDepth;
 varying float vScale;
+varying float vImpactX;
 void main(){
   float phase=fract(aLocation.z+uTime*aSpeed.x);
   float since=phase/aSpeed.x;
@@ -158,6 +161,7 @@ void main(){
   float impactTime=uTime-since;
   float impactX=aLocation.x+mix(.075,.023,uCurtain)*sin(aImpactSeed*18.0+impactTime*.8);
   vec2 impact=vec2(impactX,aLocation.y);
+  vImpactX=impactX;
   vec3 point=vec3(impact.x+(uv.x-.5)*radius*2.0,.019,impact.y+(uv.y-.5)*radius*2.0);
   vec4 mv=modelViewMatrix*vec4(point,1.0);
   vUv=uv;vDepth=max(0.0,-mv.z);vScale=aSpeed.y;
@@ -166,10 +170,12 @@ void main(){
 const RIPPLE_FRAGMENT = /* glsl */ `
 uniform float uIntensity;
 uniform float uCurtain;
+uniform vec2 uDryEdge;
 varying vec2 vUv;
 varying float vAge;
 varying float vDepth;
 varying float vScale;
+varying float vImpactX;
 void main(){
   float d=length((vUv-.5)*2.0);
   float age=clamp(vAge,0.0,1.0);
@@ -179,7 +185,8 @@ void main(){
   float pin=exp(-d*d*120.0)*max(0.0,1.0-age*5.0);
   float fade=pow(1.0-age,1.55)*exp(-vDepth*.020)*uIntensity;
   vec3 tint=mix(vec3(.48,.67,.80),vec3(.66,.70,.75),uCurtain);
-  gl_FragColor=vec4(tint,(ring+inner+pin)*angleLight*fade*mix(.32,.43,uCurtain));
+  float rain=uCurtain>.5 ? 1.0 : smoothstep(uDryEdge.x,uDryEdge.y,vImpactX);
+  gl_FragColor=vec4(tint,(ring+inner+pin)*angleLight*fade*mix(.32,.43,uCurtain)*rain);
   if(vAge>=1.0)discard;
   #include <colorspace_fragment>
 }`;
@@ -188,7 +195,7 @@ export function createRipples(rain,compact,curtain=false){
   g.setAttribute("aLocation",new THREE.InstancedBufferAttribute(data.locations,3));
   g.setAttribute("aSpeed",new THREE.InstancedBufferAttribute(data.speeds,2));
   g.setAttribute("aImpactSeed",new THREE.InstancedBufferAttribute(data.seeds,1));g.instanceCount=data.count;
-  const material=new THREE.ShaderMaterial({uniforms:{uTime:{value:0},uIntensity:{value:.85},uCurtain:{value:Number(curtain)}},vertexShader:RIPPLE_VERTEX,fragmentShader:RIPPLE_FRAGMENT,transparent:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending});
+  const material=new THREE.ShaderMaterial({uniforms:{uTime:{value:0},uIntensity:{value:.85},uCurtain:{value:Number(curtain)},uDryEdge:{value:new THREE.Vector2(-104,-100)}},vertexShader:RIPPLE_VERTEX,fragmentShader:RIPPLE_FRAGMENT,transparent:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending});
   const mesh=new THREE.Mesh(g,material);mesh.frustumCulled=false;mesh.renderOrder=3;
   return {mesh,material,data,dispose(){g.dispose();material.dispose();}};
 }
