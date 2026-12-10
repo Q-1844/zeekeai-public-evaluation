@@ -7,7 +7,8 @@ import { heartPosition } from "./curtain-data.js?v=11";
 import { WetGlass } from "./wet-glass.js?v=10";
 import { PanelOptics } from "./panel-optics.js?v=8";
 import { clamp } from "./math.js?v=5";
-import { Inhabitants } from "./actors/inhabitants.js?v=1";
+import { Inhabitants } from "./actors/inhabitants.js?v=2";
+import { ObserverCamera } from "./observer-camera.js?v=1";
 import { DEFAULT_TUNING } from "./rain-tuning.js?v=1";
 import { EnvironmentWorld } from "./environment-world.js?v=1";
 import { createCampfire, fireFlicker } from "./campfire.js?v=10";
@@ -36,6 +37,7 @@ export class WebGLWorld {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x080e16);
     this.camera = new THREE.PerspectiveCamera(42, 1, .08, 640);
+    this.observer = new ObserverCamera(this.camera);
 
     const halfFloat = this.renderer.extensions.has("EXT_color_buffer_float");
     this.water = createWater(compact, halfFloat);
@@ -94,15 +96,11 @@ export class WebGLWorld {
     this.viewport = { width, height };
     this.environment.setPortrait(width < height);
     this.inhabitants.resize(width,height);
-    this.camera.aspect = width / Math.max(1, height);
     const view = viewSetup(width, height);
     this.heart.rain.material.uniforms.uMaskDistance.value = view.distance - heartPosition[1];
-    this.camera.fov = view.fov;
-    this.camera.position.set(0, view.height, view.distance);
-    this.camera.lookAt(.45, view.aim, -12);
+    this.observer.resize(view, width / Math.max(1, height));
     this.fire.group.position.set(view.fire[0], 0, view.fire[1]);
     this.water.material.uniforms.uFirePosition.value.set(...view.fire);
-    this.camera.updateProjectionMatrix();
     const ratio = Math.min(devicePixelRatio || 1, this.compact ? 1 : 1.3, Math.sqrt(1530000 / (width * height))) * this.renderScale;
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(width, height, false);
@@ -121,6 +119,10 @@ export class WebGLWorld {
     const strength = clamp(value, 0, 1.2);
     this.intensity[layer] = strength;
     this[layer].group.visible = strength > 0;
+  }
+
+  setCamera(mode, snap) {
+    this.observer.select(mode, snap);
   }
 
   setResident(id,mode) {
@@ -159,6 +161,7 @@ export class WebGLWorld {
       Math.min(.74,.41 + (this.tuning.contrast - 1) * .38) * Math.min(1,this.intensity.heart);
     const water = this.water.material.uniforms;
     this.inhabitants.update(instant ? 0 : delta,this.renderer.getPixelRatio(),this.intensity.wide,water);
+    this.observer.update(instant ? 0 : delta, this.inhabitants.observations);
     water.uTime.value = time;
     water.uIntensity.value = this.intensity.wide;
     water.uHeart.value = this.intensity.heart;

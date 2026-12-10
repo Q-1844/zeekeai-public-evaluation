@@ -1,5 +1,7 @@
-import { actions, poseLayers } from "./actions/index.js?v=1";
+import { actions, poseLayers } from "./actions/index.js?v=3";
 import { angle, repose } from "./actions/feet.js?v=1";
+
+import { shoreRoute } from "./shore-route.js?v=1";
 
 const arrival = (a,b) => Math.atan2(b[0]-a[0],b[1]-a[1]);
 const props = ["free-hand","lantern"];
@@ -27,6 +29,22 @@ export function createLumenBehavior(region) {
     add("walk",steps*.55,{to,steps});
     at=to;
   }
+  function explore(index) {
+    function traverse(points) {
+      const track = shoreRoute(points);
+      const to = points.at(-1);
+      turn(track.frame(0).yaw);
+      const steps = Math.max(3, Math.ceil(track.length / .39) + 1);
+      add("walk", steps * .55, {to, steps, track});
+      at = to;
+      yaw = track.frame(1).yaw;
+    }
+    const path = [at, ...region.trail];
+    traverse(path);
+    turn(.92);
+    add("watch-water", index === 0 ? 8.1 : 10.7);
+    traverse(path.reverse());
+  }
   function visit(goal,index) {
     if(goal==="lookout"){
       arrive(lookout);turn(.49);add(index===0?"check-lantern":"survey",index===0?4.7:7.4);
@@ -36,9 +54,12 @@ export function createLumenBehavior(region) {
       arrive(seat);turn(.18);add("rest",index===0?9.1:10.4);
     }
   }
-  for(const [i,journey] of [["lookout","rain","seat"],["seat","rain","lookout"]].entries()){
+  for(const [i,journey] of [["rain","lookout","seat"],["seat","rain","lookout"]].entries()){
     add("survey",i===0?4.8:6.5);
-    for(const goal of journey)visit(goal,i);
+    for (const goal of journey) {
+      visit(goal, i);
+      if (goal === "rain" && region.trail?.length) explore(i);
+    }
     arrive(home);turn(startYaw);add("idle",i===0?4.1:6.2);
   }
 

@@ -1,9 +1,10 @@
 import * as THREE from "../../../vendor/three/three.module.min.js";
 import { seeded } from "../../math.js?v=4";
 
-const level=.189;
+import { makeShoreWalk, shoreLevel as level, shoreTrail } from "./shore-walk.js?v=1";
 export const shoreline={
   anchors:{home:[-.29,.39],lookout:[1.49,.10],rain:[-1.69,.37],seat:[-.88,-.33]},
+  trail:shoreTrail,
   seatHeight:.407,
   ground:()=>level,
   clothFloor(x,z) {
@@ -67,5 +68,12 @@ export function makeLanding(light) {
   slab(1.65,.68,.56,.39,.131,-.19,4117,.037);
   slab(-2.50,.10,.38,.29,.095,-.20,5104,.020);
   slab(2.44,-.22,.31,.25,.104,-.17,5841,.018);
-  return {group:chunks,dispose(){for(const chunk of chunks.children)chunk.geometry.dispose();rock.dispose();}};
+  const trail = makeShoreWalk(light);
+  chunks.add(trail.group);
+  return {group:chunks,dispose(){
+    chunks.remove(trail.group);
+    trail.dispose();
+    for(const chunk of chunks.children)chunk.geometry.dispose();
+    rock.dispose();
+  }};
 }

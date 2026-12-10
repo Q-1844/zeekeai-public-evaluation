@@ -8,6 +8,7 @@ import { LightTransition, projectionSettings } from "./projection-mask.js?v=11";
 const $=id=>document.getElementById(id);
 const root=$("rain-world"),fallbackCanvas=$("rain-fallback"),motionButton=$("scene-motion"),soundButton=$("scene-sound"),focusButton=$("scene-focus");
 const effectsButton=$("scene-effects"),environmentControl=$("scene-environment");
+const cameraControl=$("scene-camera"),cameraField=$("observer-control");
 const shapeControl=$("light-shape"), sizeControl=$("light-size"), messageControl=$("light-message"), fireControl=$("scene-fire");
 const sliders=[...document.querySelectorAll("[data-rain-layer]")];
 const projectionLabels={
@@ -62,6 +63,11 @@ async function init(){
   for(const control of residentControls)control.addEventListener("change",()=>{
     if(world===webgl)world.setResident(control.dataset.resident,control.value);
     save(control.dataset.storage,control.value);
+    if (control.value === "hidden" && cameraControl.value === control.dataset.resident) {
+      cameraControl.value = "vista";
+      setCamera();
+    }
+    renderCameraControl();
     if(!shouldDraw())paint(true);
   });
   for(const fold of foldouts) fold.querySelector("summary").addEventListener("click",()=>{
@@ -136,6 +142,7 @@ async function init(){
     for(const control of [...tuneSliders,...presets,tuneReset])control.disabled=!effects;
     for(const control of residentControls)control.disabled=!effects||root.dataset.renderer!=="webgl";
     $("resident-compat").hidden=root.dataset.renderer!=="compatibility";
+    renderCameraControl();
     for(const control of [...sliders,shapeControl,sizeControl,messageControl,fireControl])control.disabled=!effects;
   }
   function dimensions(){return {w:Math.max(1,root.clientWidth||innerWidth),h:Math.max(1,root.clientHeight||innerHeight)};}
@@ -238,7 +245,30 @@ async function init(){
   }
   soundButton.disabled=!audio.supported;
   soundButton.addEventListener("click",async()=>{const enabled=await audio.setEnabled(!audio.enabled);soundButton.setAttribute("aria-pressed",String(enabled));soundButton.setAttribute("aria-label",enabled?"关闭环境声音":"开启环境声音");});
-  function setFocus(value){focused=value;document.body.classList.toggle("rain-focus",value);focusButton.setAttribute("aria-pressed",String(value));$("scene-focus-label").textContent=value?"返回工作台":"沉浸观雨";if(value)window.scrollTo({top:0,behavior:"instant"});refreshOptics();}
+  function renderCameraControl(){
+    cameraField.hidden = !focused || !effects || world !== webgl;
+    for (const control of residentControls) {
+      const option = [...cameraControl.options].find(item => item.value === control.dataset.resident);
+      if (option) option.disabled = control.value === "hidden";
+    }
+  }
+  function setCamera(){
+    if (world !== webgl || !webgl) return;
+    world.setCamera(focused ? cameraControl.value : "vista", !shouldDraw());
+    if (!shouldDraw()) paint(true);
+  }
+  cameraControl.addEventListener("change", setCamera);
+  function setFocus(value){
+    focused = value;
+    document.body.classList.toggle("rain-focus", value);
+    focusButton.setAttribute("aria-pressed", String(value));
+    $("scene-focus-label").textContent = value ? "返回工作台" : "沉浸观雨";
+    if (value) window.scrollTo({top:0, behavior:"instant"});
+    else cameraControl.value = "vista";
+    renderCameraControl();
+    setCamera();
+    refreshOptics();
+  }
   focusButton.addEventListener("click",()=>setFocus(!focused));
   document.addEventListener("keydown",event=>{
     if(event.key!=="Escape"||event.isComposing||document.querySelector("dialog[open]"))return;
@@ -267,7 +297,7 @@ async function init(){
   // Keep the initial UI responsive and the fallback visible until the actual
   // GPU renderer has rendered a frame successfully.
   try{
-    const {WebGLWorld}=await import("./webgl-world.js?v=14");
+    const {WebGLWorld}=await import("./webgl-world.js?v=15");
     if(disposed)return;
     webgl=new WebGLWorld(root,compact,()=>{if(!disposed)useFallback();});
     const {w,h}=dimensions();webgl.resize(w,h);applyIntensity(webgl);webgl.setProjection(projection);webgl.setTuning(tuning);

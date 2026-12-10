@@ -1,8 +1,8 @@
 import * as THREE from "../../../vendor/three/three.module.min.js";
 import { createContactShadow } from "../resident-stage.js?v=2";
-import { createLumenBehavior } from "./behavior.js?v=1";
+import { createLumenBehavior } from "./behavior.js?v=2";
 import { createLumenModel } from "./model.js?v=1";
-import { makeLanding,shoreline } from "./ground.js?v=1";
+import { makeLanding,shoreline } from "./ground.js?v=2";
 
 function shorePosition(width,height) {
   const portrait=width<height;
@@ -18,10 +18,12 @@ export class LumenStage {
     this.locate=locate;
     this.clothFloor=region.clothFloor?.bind(region);
     this.shadows=[createContactShadow(.93,.62),createContactShadow(.47,.54),createContactShadow(.47,.54)];
-    this.group.add(this.ground.group,this.model.group,...this.shadows.map(shadow=>shadow.mesh));
+    this.resident=new THREE.Group();
+    this.resident.add(this.model.group,...this.shadows.map(shadow=>shadow.mesh));
+    this.group.add(this.ground.group,this.resident);
     this.mode="hidden";
     this.clock=0;
-    this.group.visible=false;
+    this.resident.visible=false;
   }
 
   resize(width,height) {
@@ -31,11 +33,15 @@ export class LumenStage {
 
   setMode(mode) {
     this.mode=mode;
-    this.group.visible=mode!=="hidden";
+    this.resident.visible=mode!=="hidden";
+    if(mode==="hidden"){
+      this.model.light.set(100,100,100);
+      this.positioned=false;
+    }
   }
 
   update(delta,ratio,rain,water,nearby) {
-    if(!this.group.visible)return;
+    if(!this.resident.visible)return;
     if(this.mode==="live")this.clock+=delta;
     if(this.positioned&&this.clock===this.posedAt)return;
     this.posedAt=this.clock;

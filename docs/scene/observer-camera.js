@@ -1,0 +1,102 @@
+import * as THREE from "../vendor/three/three.module.min.js";
+
+const follow = {
+  lumen: { sideways: 2.15, height: 2.85, distance: 6.9, aim: 1.13, fov: 39 },
+  ember: { sideways: -1.72, height: 2.49, distance: 6.4, aim: 1.24, fov: 38 }
+};
+
+function shot() {
+  return { position: new THREE.Vector3(), target: new THREE.Vector3(), fov: 42 };
+}
+
+function copy(out, source) {
+  out.position.copy(source.position);
+  out.target.copy(source.target);
+  out.fov = source.fov;
+}
+
+function blend(out, from, to, t) {
+  out.position.lerpVectors(from.position, to.position, t);
+  out.target.lerpVectors(from.target, to.target, t);
+  out.fov = THREE.MathUtils.lerp(from.fov, to.fov, t);
+}
+
+// Anchor on the resident's ground position so footfalls, turns and breathing
+// never jerk the frame. Position and aim settle at different rates.
+export class ObserverCamera {
+  constructor(camera) {
+    this.camera = camera;
+    this.vista = shot();
+    this.current = shot();
+    this.from = shot();
+    this.desired = shot();
+    this.tracking = shot();
+    this.elapsed = 0;
+    this.selection = "vista";
+    this.active = null;
+    this.snap = false;
+  }
+
+  resize(view, aspect) {
+    this.aspect = aspect;
+    this.vista.position.set(0, view.height, view.distance);
+    this.vista.target.set(.45, view.aim, -12);
+    this.vista.fov = view.fov;
+    if (this.active === null || (this.active === "vista" && this.elapsed >= 2.6)) {
+      copy(this.current, this.vista);
+      this.active = "vista";
+      this.elapsed = 3;
+    }
+    this.apply();
+  }
+
+  select(mode, snap = false) {
+    this.selection = mode;
+    this.snap = snap;
+  }
+
+  update(delta, observations) {
+    const observation = Object.hasOwn(follow, this.selection) && observations.get(this.selection);
+    const mode = observation ? this.selection : "vista";
+    const desired = this.desired;
+    if (observation) {
+      const { sideways, height, distance, aim, fov } = follow[mode];
+      const { x, y, z } = observation;
+      const portrait = this.aspect < 1;
+      desired.position.set(x + sideways, y + height, z + distance + (portrait ? .85 : 0));
+      desired.target.set(x + (portrait ? .04 : sideways * .20), y + aim - (portrait ? .21 : 0), z);
+      desired.fov = fov + (portrait ? 5 : 0);
+    } else {
+      copy(desired, this.vista);
+    }
+
+    if (mode !== this.active || this.snap) {
+      this.active = mode;
+      this.elapsed = this.snap ? 3 : 0;
+      copy(this.from, this.current);
+      copy(this.tracking, desired);
+      this.snap = false;
+    }
+    // Smooth lateral motion independently of how quickly the camera aims.
+    const pose = this.tracking;
+    pose.position.lerp(desired.position, 1 - Math.exp(-delta * 2.0));
+    pose.target.lerp(desired.target, 1 - Math.exp(-delta * 3.1));
+    pose.fov = desired.fov;
+    const duration = mode === "vista" ? 2.6 : 2.8;
+    this.elapsed = Math.min(duration, this.elapsed + delta);
+    const progress = THREE.MathUtils.smootherstep(this.elapsed, 0, duration);
+    blend(this.current, this.from, mode === "vista" ? this.vista : pose, progress);
+    this.apply();
+  }
+
+  apply() {
+    const camera = this.camera;
+    camera.position.copy(this.current.position);
+    camera.lookAt(this.current.target);
+    if (camera.fov !== this.current.fov || camera.aspect !== this.aspect) {
+      camera.fov = this.current.fov;
+      camera.aspect = this.aspect;
+      camera.updateProjectionMatrix();
+    }
+  }
+}

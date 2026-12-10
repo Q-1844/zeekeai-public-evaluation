@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import * as THREE from "../docs/vendor/three/three.module.min.js";
+import { ObserverCamera } from "../docs/scene/observer-camera.js";
+import { makeShoreWalk, shoreTrail } from "../docs/scene/actors/lumen/shore-walk.js";
 import { makeRainData, rippleData } from "../docs/scene/rain-data.js";
 import { makeCurtainData, projectedLight } from "../docs/scene/curtain-data.js";
 import { createCurtainHaze, createCurtainSpray } from "../docs/scene/curtain-light.js";
@@ -6,7 +9,7 @@ import { createRainVolume, createRipples } from "../docs/scene/rain-volume.js";
 import { createWater } from "../docs/scene/water.js";
 import { createSky, createMist } from "../docs/scene/sky.js";
 import { WetGlass } from "../docs/scene/wet-glass.js";
-import { LIGHT_SHAPES, LIGHT_TRANSITION_MS, LightTransition, lightWeights, projectionSettings, textCoverage } from "../docs/scene/projection-mask.js";
+import { LIGHT_SHAPES, LIGHT_TRANSITION_MS, LightTransition, lightWeights, projectionSettings, textCoverage, viewSetup } from "../docs/scene/projection-mask.js";
 import { createCampfire, fireFlicker } from "../docs/scene/campfire.js";
 import { ENVIRONMENT_KEYS, EnvironmentBlend, environmentKey } from "../docs/scene/environment.js";
 import { makeBackdrops } from "../docs/scene/environment-backdrops.js";
@@ -56,6 +59,13 @@ for (const [id, action] of actions) {
   assert(action.duration > 0 && Number.isFinite(action.priority));
 }
 const active = new Set();
+const trail = makeShoreWalk(new THREE.Vector3(100,100,100));
+const groundMesh = trail.group.children[0];
+const ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0,-1,0));
+const groundUnder = (x,z) => {
+  ray.ray.origin.set(x,3,z);
+  return ray.intersectObject(groundMesh)[0]?.point.y;
+};
 let lastPose = traveler.sample(0);
 for (let frame=1; frame<=Math.ceil(traveler.duration*120); frame++) {
   const pose=traveler.sample(frame/60,{rain:.8,neighbor:[6,0]});
@@ -65,13 +75,61 @@ for (let frame=1; frame<=Math.ceil(traveler.duration*120); frame++) {
   assert(pose.feet.some(foot=>Math.abs(foot.y-pose.y)<.0001));
   for (const [i,foot] of pose.feet.entries()) {
     assert(Math.hypot(foot.x-pose.x,foot.z-pose.z)<.36);
+    if (pose.x < -2.6 && foot.y-pose.y < 1e-8) {
+      for (const offset of [-.08,.23]) {
+        const support = groundUnder(foot.x + Math.sin(foot.yaw)*offset,foot.z + Math.cos(foot.yaw)*offset);
+        assert(Math.abs(support - foot.y) < .035, `Planted boot over shoreline: ${foot.x}, ${foot.z}, ${support}`);
+      }
+    }
     const before=lastPose.feet[i];
     if (foot.y-pose.y<.000001 && before.y-lastPose.y<.000001)
       assert(Math.hypot(foot.x-before.x,foot.z-before.z)<.0001);
   }
   lastPose=pose;
 }
-assert.deepEqual(active,new Set(["survey","turn","walk","check-lantern","rain-touch","rest","idle"]));
+assert.deepEqual(active,new Set(["survey","turn","walk","check-lantern","rain-touch","watch-water","rest","idle"]));
+const watch = traveler.route.find(item => item.id === "watch-water");
+assert.deepEqual(watch.at, shoreTrail.at(-1));
+assert(traveler.sample(watch.start + watch.duration / 2).headX > .23);
+trail.dispose();
+
+for (const [width,height] of [[1200,760],[390,844]]) {
+  const camera = new THREE.PerspectiveCamera();
+  const observer = new ObserverCamera(camera);
+  observer.resize(viewSetup(width,height), width/height);
+  const vista = camera.position.clone();
+  const lumen = { x:-4.7, y:.189, z:-8.35 };
+  const ember = { x:4.8, y:.16, z:-6.55 };
+  const residents = new Map(Object.entries({ lumen, ember }));
+  observer.select("lumen");
+  observer.update(0,residents);
+  assert(vista.equals(camera.position));
+  const settle = seconds => {
+    for(let i=0;i<seconds*60;i++)observer.update(1/60,residents);
+  };
+  settle(1);
+  assert(camera.position.distanceTo(vista) > .5);
+  const halfway = camera.position.clone();
+  observer.select("ember");
+  observer.update(0,residents);
+  assert(halfway.equals(camera.position), "retarget without a cut");
+  settle(3);
+  assert(camera.position.x > 2);
+  residents.delete("ember");
+  settle(3);
+  assert(vista.equals(camera.position), "removed resident returns to the vista");
+  observer.select("lumen",true);
+  observer.update(0,residents);
+  assert(camera.position.distanceTo(vista) > 10, "paused scene can reframe immediately");
+  const closeup = camera.position.x;
+  lumen.x -= 4;
+  settle(3);
+  assert(camera.position.x < closeup - 3.9, "camera actually follows world motion");
+  const subject = new THREE.Vector3(lumen.x,lumen.y+1.13,lumen.z);
+  camera.updateMatrixWorld();
+  subject.project(camera);
+  assert(Math.abs(subject.x) < .4 && Math.abs(subject.y) < .4, "subject is framed across aspect ratios");
+}
 const raintouch=traveler.route.find(item=>item.id==="rain-touch");
 assert.equal(traveler.sample(raintouch.start+1,{rain:0}).state,"survey");
 assert.equal(traveler.sample(raintouch.start+raintouch.duration/2).open,1);

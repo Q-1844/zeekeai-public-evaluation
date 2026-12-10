@@ -1,12 +1,13 @@
 import idle from "./idle.js?v=1";
-import walk from "./walk.js?v=1";
+import walk from "./walk.js?v=2";
 import turn from "./turn.js?v=1";
 import survey from "./survey.js?v=1";
+import watchWater from "./watch-water.js?v=1";
 import rest from "./rest.js?v=1";
 import touch from "./rain-touch.js?v=1";
 import lantern,{carry} from "./lantern.js?v=1";
 
-export const actions=new Map([idle,walk,turn,survey,rest,touch,carry,lantern].map(clip=>[clip.id,clip]));
+export const actions=new Map([idle,walk,turn,survey,watchWater,rest,touch,carry,lantern].map(clip=>[clip.id,clip]));
 
 export function poseLayers(requests,state,capabilities) {
   const active=new Map();
