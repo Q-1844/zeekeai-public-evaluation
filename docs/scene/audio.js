@@ -4,7 +4,8 @@ import { ENVIRONMENTS } from "./environment.js?v=1";
 const shoreSound = [
   [100,680,.047],
   [88,1090,.044],
-  [150,1510,.13]
+  [150,1510,.13],
+  [94,790,.045]
 ];
 
 /* Local, optional sound. No recordings, microphone access, or network reads.
@@ -13,12 +14,12 @@ const shoreSound = [
 export function createAtmosphereAudio() {
   const Audio = window.AudioContext || window.webkitAudioContext;
   let ctx, source, high, low, gain, wanted = false, mode = "rain", generation = 0, suspendTimer;
-  const shore=[0,0,0];
+  const shore=[0,0,0,0];
   function configure() {
     if (!ctx || ctx.state === "closed") return;
     const now = ctx.currentTime;
     const base=(ENVIRONMENTS[mode] ?? ENVIRONMENTS.rain).sound;
-    const original=1-shore[0]-shore[1]-shore[2];
+    const original=1-shore[0]-shore[1]-shore[2]-shore[3];
     const [bass,treble,volume]=base.map((value,j)=>shore.reduce(
       (mixed,weight,i)=>mixed+weight*shoreSound[i][j],value*original));
     high.frequency.setTargetAtTime(bass,now,.28);
@@ -69,9 +70,9 @@ export function createAtmosphereAudio() {
     try { if(!visible)await ctx.suspend();else if(wanted)await ctx.resume(); } catch { /* browser gesture rules */ }
   }
   function setShore(weights){
-    const next=weights ? [weights.x,weights.y,weights.z] : [0,0,0];
+    const next=weights ? [weights.x,weights.y,weights.z,weights.w] : [0,0,0,0];
     if(next.every((value,i)=>value===shore[i] || (value>0 && value<1 && Math.abs(value-shore[i])<.015)))return;
-    shore[0]=next[0];shore[1]=next[1];shore[2]=next[2];
+    for (let i=0;i<shore.length;i++) shore[i]=next[i];
     configure();
   }
   return { supported:Boolean(Audio),setEnabled,setVisible,setShore,setMode(value){mode=value;configure();},get enabled(){return wanted;} };

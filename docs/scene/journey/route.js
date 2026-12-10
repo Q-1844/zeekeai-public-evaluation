@@ -1,13 +1,15 @@
+import { forestX } from "./forest-plan.js?v=1";
 import { shoreTrail } from "../actors/lumen/shore-walk.js?v=1";
 
 export const stations = [
   { id: "rain", name: "雨幕湖岸", x: -10.48 },
   { id: "camp", name: "星夜营地", x: -30, turn: -1.23, action: "check-lantern" },
   { id: "dusk", name: "黄昏船湾", x: -51, turn: 2.14, action: "watch-water" },
-  { id: "wind", name: "风过灰岬", x: -73, turn: 2.32, action: "survey" }
+  { id: "wind", name: "风过灰岬", x: -73, turn: 2.32, action: "survey" },
+  { id: "forest", name: "雾杉谷", x: forestX, turn: -2.61, action: "survey" }
 ];
 
-export const shoreEnd = -80;
+export const shoreEnd = -108;
 export const rainEdge = [-25.3, -15.4];
 
 export function trailZ(x) {
@@ -37,14 +39,15 @@ export function journeyMix(x, weights) {
   const camp = 1 - rainAt(x);
   const dusk = 1 - smoothBetween(-45.8, -37.4, x);
   const wind = 1 - smoothBetween(-68.0, -59.0, x);
-  return weights.set(camp - dusk, dusk - wind, wind);
+  const forest = 1 - smoothBetween(-92.8, -81.1, x);
+  return weights.set(camp - dusk, dusk - wind, wind - forest, forest);
 }
 
 export function stationAt(x) {
   if (x > -20.35) return stations[0];
   if (x > -41.6) return stations[1];
   if (x > -63.5) return stations[2];
-  return stations[3];
+  return x > -87 ? stations[3] : stations[4];
 }
 
 export function expandShoreline(shoreline) {
@@ -59,10 +62,11 @@ export function expandShoreline(shoreline) {
 }
 
 export const ZONE_BLEND = /* glsl */ `
-  vec3 journeyWeights(float x) {
+  vec4 journeyWeights(float x) {
     float camp = 1.0 - smoothstep(${rainEdge[0]}, ${rainEdge[1]}, x);
     float dusk = 1.0 - smoothstep(-45.8, -37.4, x);
     float wind = 1.0 - smoothstep(-68.0, -59.0, x);
-    return vec3(camp-dusk,dusk-wind,wind);
+    float forest = 1.0 - smoothstep(-92.8, -81.1, x);
+    return vec4(camp-dusk,dusk-wind,wind-forest,forest);
   }
 `;

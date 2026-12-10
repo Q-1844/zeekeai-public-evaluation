@@ -1,8 +1,8 @@
 import * as THREE from "../../vendor/three/three.module.min.js";
 import { createCampfire } from "../campfire.js?v=10";
 import { seeded } from "../math.js?v=4";
-import { terrainHeight } from "./landscape.js?v=1";
-import { grass, scenery } from "./scenery.js?v=1";
+import { terrainHeight } from "./landscape.js?v=2";
+import { grass, scenery } from "./scenery.js?v=2";
 
 function pineCrown(seed) {
   const random=seeded(seed);

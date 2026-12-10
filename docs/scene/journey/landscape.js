@@ -1,6 +1,7 @@
 import * as THREE from "../../vendor/three/three.module.min.js";
 import { seeded } from "../math.js?v=4";
-import { ZONE_BLEND, shoreEnd, smoothBetween, trailZ } from "./route.js?v=1";
+import { ZONE_BLEND, shoreEnd, smoothBetween, trailZ } from "./route.js?v=2";
+import { cabin } from "./forest-plan.js?v=1";
 
 const offsets = [-29, -23, -17, -12, -8, -5.5, -3.3, -2.1, -1.04, -.62, 0, .62, 1.0, 1.46, 2.0, 3.65];
 
@@ -13,8 +14,12 @@ export function terrainHeight(x, z) {
   const shore = smoothBetween(.82, 3.57, s);
   const edge = shore * (.71 + .17 * Math.sin(x * .86) + .14 * Math.cos(x * 2.3 + .84));
   const feather = .024 * smoothBetween(-12.20, -10.53, x);
-  const end = .58 * smoothBetween(-77.3, shoreEnd, x);
-  return .189 + berm + distant - edge - feather - end;
+  const end = .58 * smoothBetween(-104.4, shoreEnd, x);
+  const clearing=smoothBetween(-87.5,-90,x)*smoothBetween(-104.5,-102.8,x)
+    *smoothBetween(-19.3,-17.4,z)*smoothBetween(-7.1,-8.7,z);
+  const underCabin=.075*smoothBetween(-88.6,-90.2,x)*smoothBetween(-103.5,-102.2,x)
+    *smoothBetween(-18.0,-16.8,z)*smoothBetween(cabin.front+.12,cabin.front-.33,z);
+  return .189+(berm+distant-edge-feather-end)*(1-clearing)-underCabin;
 }
 
 function landGeometry() {
@@ -71,12 +76,12 @@ function makeLand(lamp) {
           mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);
       }
       void main() {
-        vec3 k=journeyWeights(p.x);
-        float wet=1.-k.x-k.y-k.z;
+        vec4 k=journeyWeights(p.x);
+        float wet=1.-dot(k,vec4(1.));
         vec3 stone=vec3(.029,.038,.049)*wet+vec3(.025,.033,.046)*k.x
-          +vec3(.139,.079,.055)*k.y+vec3(.091,.133,.144)*k.z;
+          +vec3(.139,.079,.055)*k.y+vec3(.091,.133,.144)*k.z+vec3(.127,.092,.056)*k.w;
         vec3 scrub=vec3(.020,.036,.035)*wet+vec3(.018,.034,.040)*k.x
-          +vec3(.11,.085,.055)*k.y+vec3(.065,.125,.122)*k.z;
+          +vec3(.11,.085,.055)*k.y+vec3(.065,.125,.122)*k.z+vec3(.059,.119,.090)*k.w;
         float wear=1.-smoothstep(.29,.88,abs(band.x + .45*(grain(p.xz*2.)-.5)));
         float low=grain(p.xz*1.65), high=grain(p.xz*10.4);
         float pebbles=grain(p.xz*26.3+low*1.3);
@@ -90,6 +95,9 @@ function makeLand(lamp) {
         vec2 fire=(p.xz-vec2(-32.5,-9.02))/vec2(3.0,2.65);
         float glow=exp(-dot(fire,fire))*(.89+.11*sin(uTime*5.6));
         base+=vec3(.18,.078,.022)*glow*film*k.x;
+        float porch=exp(-dot((p.xz-vec2(-98.6,-10.06))/vec2(2.85,2.28),
+          (p.xz-vec2(-98.6,-10.06))/vec2(2.85,2.28)));
+        base+=vec3(.08,.041,.013)*porch*k.w;
         gl_FragColor=vec4(base,1.);
         #include <colorspace_fragment>
       }`
@@ -124,21 +132,22 @@ function makeRidge(layer, viewWeather) {
     `,
     fragmentShader: /* glsl */ `
       uniform float uLayer;
-      uniform vec3 uViewWeather;
+      uniform vec4 uViewWeather;
       varying vec3 p;
       ${ZONE_BLEND}
       void main(){
-        vec3 k=mix(journeyWeights(p.x),uViewWeather,.84);
+        vec4 k=mix(journeyWeights(p.x),uViewWeather,.84);
         float far=uLayer*.5;
         float haze=exp(-max(p.y,0.)*.59);
         vec3 camp=mix(vec3(.008,.019,.029),vec3(.025,.045,.066),far);
         vec3 dusk=mix(vec3(.071,.039,.050),vec3(.186,.087,.082),far);
         vec3 wind=mix(vec3(.065,.105,.117),vec3(.166,.223,.252),far);
-        float place=k.x+k.y+k.z;
+        float place=dot(k,vec4(1.));
+        vec3 woods=mix(vec3(.046,.089,.069),vec3(.181,.226,.166),far);
         vec3 base=vec3(.003,.008,.014);
-        vec3 rgb=base*(1.-place)+camp*k.x+dusk*k.y+wind*k.z;
+        vec3 rgb=base*(1.-place)+camp*k.x+dusk*k.y+wind*k.z+woods*k.w;
         rgb+=mix(vec3(.006,.011,.015),vec3(.016,.021,.023),far)*haze*place;
-        float visible = min(1.,(uViewWeather.x+uViewWeather.y+uViewWeather.z)*1.12);
+        float visible = min(1.,dot(uViewWeather,vec4(1.))*1.12);
         float fade=(1.-smoothstep(-30.,-15.,p.x))*smoothstep(-.65,.61,p.y);
         gl_FragColor=vec4(rgb,fade*visible*.97);
         #include <colorspace_fragment>
@@ -149,7 +158,7 @@ function makeRidge(layer, viewWeather) {
   return mesh;
 }
 
-export function createLandscape(lamp, viewWeather=new THREE.Vector3()) {
+export function createLandscape(lamp, viewWeather=new THREE.Vector4(0,0,0,0)) {
   const group=new THREE.Group();
   const land=makeLand(lamp);
   group.add(land,...[2,1,0].map(layer=>makeRidge(layer,viewWeather)));

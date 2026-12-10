@@ -1,19 +1,20 @@
 import * as THREE from "../vendor/three/three.module.min.js";
 import { createRainVolume, createRipples } from "./rain-volume.js?v=13";
-import { createWater } from "./water.js?v=13";
-import { createSky, createMist } from "./sky.js?v=11";
+import { createWater } from "./water.js?v=14";
+import { createSky, createMist } from "./sky.js?v=12";
 import { createCurtainHaze, createCurtainSpray } from "./curtain-light.js?v=11";
 import { heartPosition } from "./curtain-data.js?v=11";
 import { WetGlass } from "./wet-glass.js?v=11";
 import { PanelOptics } from "./panel-optics.js?v=8";
 import { clamp } from "./math.js?v=5";
-import { Inhabitants } from "./actors/inhabitants.js?v=4";
-import { ObserverCamera } from "./observer-camera.js?v=3";
+import { Inhabitants } from "./actors/inhabitants.js?v=5";
+import { ObserverCamera } from "./observer-camera.js?v=4";
 import { DEFAULT_TUNING } from "./rain-tuning.js?v=1";
+import { cabin, forestX } from "./journey/forest-plan.js?v=1";
 import { house } from "./home/plan.js?v=1";
 import { createLakesideHouse } from "./home/world.js?v=1";
-import { JourneyWorld } from "./journey/world.js?v=1";
-import { rainEdge } from "./journey/route.js?v=1";
+import { JourneyWorld } from "./journey/world.js?v=2";
+import { rainEdge } from "./journey/route.js?v=2";
 import { EnvironmentWorld } from "./environment-world.js?v=1";
 import { createCampfire, fireFlicker } from "./campfire.js?v=10";
 import { DEFAULT_PROJECTION, lightWeights, paintTextMask, viewSetup } from "./projection-mask.js?v=11";
@@ -109,6 +110,7 @@ export class WebGLWorld {
     const z = this.lumen.group.position.z+house.front;
     this.houseX=shore+house.x+house.width/2;
     this.observer.setHome(this.houseX,z);
+    this.observer.setCabin(shore+cabin.x+cabin.width*.5,this.lumen.group.position.z+cabin.front);
     for (const part of this.wide.parts) {
       part.material.uniforms.uDryEdge?.value.set(shore+rainEdge[0],shore+rainEdge[1]);
       part.material.uniforms.uHouseBounds?.value.set(
@@ -185,19 +187,26 @@ export class WebGLWorld {
     const shore = this.lumen.group.position.x;
     const x = this.camera.position.x;
     const followed=this.observer.observation(observations);
-    const upcoming = followed?.x ?? x;
+    const selection=this.observer.selection;
+    const visitor=this.lumen.resident.visible ? this.lumen.state : null;
     const atHouse=Math.abs(x-this.houseX);
-    const cutaway=this.observer.selection==="home-section" || followed?.inside===true;
-    this.lakesideHouse.update(time,delta,cutaway,
-      this.lumen.resident.visible ? this.lumen.state : null,atHouse<42,instant);
-    this.journey.update(x-shore,upcoming-shore,time,this.renderer.getPixelRatio());
+    this.lakesideHouse.update(time,delta,selection==="home-section" || followed?.room==="home",
+      visitor,atHouse<42,instant);
+    const forestShot=selection.startsWith("forest-");
+    const upcoming=forestShot ? forestX : (followed?.x ?? x)-shore;
+    const sceneryX=forestShot ? this.observer.current.target.x : x;
+    this.journey.update(sceneryX-shore,upcoming,time,this.renderer.getPixelRatio(),{
+      cutCabin:selection==="forest-section" || followed?.room==="cabin",
+      visitor,instant,delta
+    });
     sky.uJourney.value.copy(this.journey.weights);
     water.uJourney.value.copy(this.journey.weights);
     const homeView=1-THREE.MathUtils.smoothstep(Math.abs(this.observer.current.target.x-this.houseX),6.0,11.6);
     const rain=this.journey.rain*(1-.63*homeView);
+    const moisture=Math.max(rain,this.journey.weights.w*.083);
     const curtain=this.intensity.heart*(1-homeView);
-    this.rainAtGlass=rain;
-    this.glass.material.uniforms.uWetness.value=rain;
+    this.rainAtGlass=moisture;
+    this.glass.material.uniforms.uWetness.value=moisture;
     this.wide.group.visible = this.intensity.wide > 0 && x-shore > -41;
     this.wide.mist.mesh.visible = rain > .02;
     this.heart.group.visible = curtain > .006 && x-shore > -35;
@@ -216,7 +225,7 @@ export class WebGLWorld {
       }
     }
     this.optics.update(this.viewport, this.glass.target);
-    this.glass.render(this.renderer, this.scene, this.camera, instant ? 0 : delta, 1.04 * rain);
+    this.glass.render(this.renderer, this.scene, this.camera, instant ? 0 : delta, 1.04 * moisture);
   }
 
   renderOptics(delta = 0) {

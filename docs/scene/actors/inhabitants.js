@@ -1,8 +1,8 @@
 import * as THREE from "../../vendor/three/three.module.min.js";
 import { ResidentStage } from "./resident-stage.js?v=2";
-import { LumenStage } from "./lumen/stage.js?v=4";
+import { LumenStage } from "./lumen/stage.js?v=5";
 import { shoreline } from "./lumen/ground.js?v=2";
-import { expandShoreline } from "../journey/route.js?v=1";
+import { expandShoreline } from "../journey/route.js?v=2";
 
 const shorelineResidents = [
   {id:"ember", create:compact=>new ResidentStage(compact)},

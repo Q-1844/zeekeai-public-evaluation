@@ -1,6 +1,6 @@
 import * as THREE from "../../vendor/three/three.module.min.js";
-import { grass, scenery } from "./scenery.js?v=1";
-import { terrainHeight } from "./landscape.js?v=1";
+import { grass, scenery } from "./scenery.js?v=2";
+import { terrainHeight } from "./landscape.js?v=2";
 
 function banner(set, x, y, z) {
   const geometry=new THREE.PlaneGeometry(1.82,.56,20,8);

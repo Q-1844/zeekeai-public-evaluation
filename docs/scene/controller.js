@@ -1,5 +1,5 @@
 import { FallbackWorld } from "./fallback-world.js?v=12";
-import { createAtmosphereAudio } from "./audio.js?v=6";
+import { createAtmosphereAudio } from "./audio.js?v=7";
 import { EnvironmentBlend, environmentKey } from "./environment.js?v=1";
 import { clamp } from "./math.js?v=4";
 import { DEFAULT_TUNING, RAIN_PRESETS, rainTuning, residentMode } from "./rain-tuning.js?v=1";
@@ -266,11 +266,17 @@ async function init(){
   function renderLocation(){
     const followsLumen = cameraControl.selectedOptions[0]?.dataset.subject === "lumen";
     const followsHome = cameraControl.value.startsWith("home-");
-    locationLabel.hidden = cameraField.hidden || (!followsLumen && !followsHome);
+    const followsForest = cameraControl.value.startsWith("forest-");
+    locationLabel.hidden = cameraField.hidden || (!followsLumen && !followsHome && !followsForest);
     if (!locationLabel.hidden && webgl?.journey.location) {
       const resident=webgl.lumen.resident.visible ? webgl.lumen.state : null;
-      const name=resident?.inside ? (resident.state==="stairs"?"小屋楼梯":resident.y>2.7?"小屋二楼":"小屋一楼")
-        : followsHome ? "旅人的家" : webgl.journey.location.name;
+      let name=followsForest ? "雾杉谷" : followsHome ? "旅人的家" : webgl.journey.location.name;
+      const room=resident?.room;
+      if ((room && followsLumen) || (room==="home" && followsHome) || (room==="cabin" && followsForest)) {
+        const building=room==="cabin" ? "木屋" : "小屋";
+        const floor=resident.state==="stairs" ? "楼梯" : resident.level>1 ? "二楼" : "一楼";
+        name=building+floor;
+      }
       if (locationLabel.value !== name) locationLabel.value = name;
     }
   }
@@ -320,7 +326,7 @@ async function init(){
   // Keep the initial UI responsive and the fallback visible until the actual
   // GPU renderer has rendered a frame successfully.
   try{
-    const {WebGLWorld}=await import("./webgl-world.js?v=17");
+    const {WebGLWorld}=await import("./webgl-world.js?v=18");
     if(disposed)return;
     webgl=new WebGLWorld(root,compact,()=>{if(!disposed)useFallback();},()=>{
       if(!disposed && !shouldDraw() && world===webgl)paint(true);

@@ -5,6 +5,9 @@ import { shoreRoute } from "./shore-route.js?v=1";
 import { foyer, house, insideHouse, porch, stairBottom, stairTop,
   treads, upstairs, upstairsAisle, upstairsSeat } from "../../home/plan.js?v=1";
 
+import { bottom, cabin, cabinTreads, forestPorch, insideCabin, loft,
+  loftTurn, readingSeat, threshold, top } from "../../journey/forest-plan.js?v=1";
+
 const arrival = (a,b) => Math.atan2(b[0]-a[0],b[1]-a[1]);
 const props = ["free-hand","lantern"];
 
@@ -42,17 +45,37 @@ export function createLumenBehavior(region) {
     at = to;
     yaw = track.frame(1).yaw;
   }
+  function climb(points,heading,to,newLevel) {
+    turn(heading);
+    add("stairs",points.length*.63,{points});
+    at=to;
+    level=newLevel;
+  }
+  function visitCabin() {
+    const trailStop=at;
+    const path=[trailStop, [cabin.doorX+1.3,cabin.front+1.71], forestPorch];
+    traverse(path);
+    level=cabin.floor;
+    arrive(threshold);
+    arrive(bottom);
+    climb(cabinTreads,Math.PI/2,top,loft);
+    arrive(loftTurn);
+    arrive(readingSeat);
+    turn(-Math.PI/2);
+    add("rest",9.7,{seatHeight:.42});
+    arrive(loftTurn);
+    arrive(top);
+    climb([...cabinTreads].reverse(),-Math.PI/2,bottom,cabin.floor);
+    arrive(threshold);
+    arrive(forestPorch);
+    level=null;
+    traverse(path.reverse());
+  }
   function visitHome() {
     traverse([at,...porch]);
     level=house.floor;
     arrive(foyer);
     arrive(stairBottom);
-    function climb(points,heading,to,newLevel) {
-      turn(heading);
-      add("stairs",points.length*.63,{points});
-      at=to;
-      level=newLevel;
-    }
     climb(treads,Math.PI/2,stairTop,upstairs);
     arrive(upstairsAisle);
     arrive(upstairsSeat);
@@ -75,6 +98,7 @@ export function createLumenBehavior(region) {
       traverse(chapter.points,coastBeat);
       turn(chapter.turn);
       add(chapter.action);
+      if(chapter.id==="forest")visitCabin();
     }
     for (const chapter of [...(region.chapters ?? [])].reverse()) {
       traverse(chapter.points.slice().reverse(),coastBeat);
@@ -121,11 +145,12 @@ export function createLumenBehavior(region) {
       if(motion.id==="walk")layers.push({id:"survey",t,duration:motion.duration,target:gaze*.66});
       const onStairs=motion.id==="stairs";
       const level=motion.level;
-      const inside=region.hasHouse && insideHouse(local.x,local.z);
+      const room=region.hasHouse && insideHouse(local.x,local.z) ? "home"
+        : region.chapters && insideCabin(local.x,local.z) ? "cabin" : null;
       return {
         ...local,...poseLayers(layers,{time,move:local.velocity,turn:local.turn},capabilities),
         y:local.y??level??region.ground(local.x,local.z),
-        time,state:action,progress:{elapsed:t,duration:motion.duration},wet,level,inside,
+        time,state:action,progress:{elapsed:t,duration:motion.duration},wet,level,inside:room!==null,room,
         feet:onStairs ? local.feet
           : local.feet.map(foot=>({...foot,y:foot.y+(level??region.ground(foot.x,foot.z))}))
       };

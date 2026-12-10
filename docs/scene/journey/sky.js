@@ -41,13 +41,26 @@ export const JOURNEY_SKY = /* glsl */ `
     return sky;
   }
 
-  vec3 shorelineSky(vec3 d, vec4 environment, float curtain, float time, vec3 weights) {
-    float base = 1.0 - weights.x - weights.y - weights.z;
+  vec3 forestSky(vec3 d, float time) {
+    float low=exp(-abs(d.y-.032)*4.8);
+    float light=exp(-pow((d.x+.19)*1.82,2.0)-pow((d.y-.137)*3.5,2.0));
+    float cloud=airCloud(vec2(d.x*7.3+time*.012,d.y*21.0));
+    vec3 sky=mix(vec3(.069,.118,.126),vec3(.218,.267,.199),low);
+    sky += light*vec3(.194,.151,.086)*(.66+cloud*.45);
+    float disc=length((d.xy-vec2(-.16,.173))*vec2(.98,1.));
+    sky += vec3(.58,.43,.256)*(1.-smoothstep(.027,.036,disc))*(.57+.32*cloud);
+    sky += vec3(.20,.133,.064)*exp(-disc*14.0);
+    return sky*(.92+.095*cloud);
+  }
+
+  vec3 shorelineSky(vec3 d, vec4 environment, float curtain, float time, vec4 weights) {
+    float base = 1.0 - dot(weights,vec4(1.));
     vec3 sky = vec3(0.);
     if (base > .001) sky += atmosphereRadiance(d,environment,curtain,time)*base;
     if (weights.x > .001) sky += campSky(d,time)*weights.x;
     if (weights.y > .001) sky += afterglowSky(d,time)*weights.y;
     if (weights.z > .001) sky += windSky(d,time)*weights.z;
+    if (weights.w > .001) sky += forestSky(d,time)*weights.w;
     return sky;
   }
 `;

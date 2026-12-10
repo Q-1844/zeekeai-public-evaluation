@@ -3,6 +3,8 @@ import * as THREE from "../docs/vendor/three/three.module.min.js";
 import { ObserverCamera } from "../docs/scene/observer-camera.js";
 import { createLakesideHouse } from "../docs/scene/home/world.js";
 import { house, insideHouse, stairs, stairSurface, upstairs } from "../docs/scene/home/plan.js";
+import { buildCabin } from "../docs/scene/journey/forest-cabin.js";
+import { cabin, cabinStairs, cabinSurface, forestX, insideCabin, loft } from "../docs/scene/journey/forest-plan.js";
 import { createLandscape } from "../docs/scene/journey/landscape.js";
 import { JourneyWorld } from "../docs/scene/journey/world.js";
 import { expandShoreline, journeyMix, rainAt, stations, stationAt, trailZ } from "../docs/scene/journey/route.js";
@@ -157,26 +159,29 @@ for(let frame=1;frame<Math.ceil(expanded.duration*32);frame++){
   assert(Math.abs(wet-previousRain)<.011);
   for(const [i,foot] of current.feet.entries()){
     const before=previousOnShore.feet[i];
-    if(Math.abs(foot.y-current.y)<1e-8 && Math.abs(before.y-previousOnShore.y)<1e-8){
+    if(current.state!=="stairs" && previousOnShore.state!=="stairs"
+      && Math.abs(foot.y-current.y)<1e-8 && Math.abs(before.y-previousOnShore.y)<1e-8){
       assert(Math.hypot(foot.x-before.x,foot.z-before.z)<.0001, "no foot sliding between stations");
     }
-    if(frame%5 || foot.x> -12.3 || Math.abs(foot.y-current.y)>1e-8) continue;
+    if(frame%5 || foot.x> -12.3 || Math.abs(foot.y-current.y)>1e-8 || current.inside
+      || (place.id==="forest" && Math.abs(foot.z-trailZ(foot.x))>.65)) continue;
     for(const tip of [-.10,.22]){
       shoreRay.ray.origin.set(foot.x+tip*Math.sin(foot.yaw),4,foot.z+tip*Math.cos(foot.yaw));
       const hit=shoreRay.intersectObject(landscape.land)[0];
-      assert(hit && Math.abs(hit.point.y-current.y)<.022, "the new terrain supports heel and toe");
+      assert(hit && Math.abs(hit.point.y-current.y)<.022,
+        `shore heel and toe at ${shoreRay.ray.origin.toArray()} in ${current.state} (ground ${hit?.point.y}, sole ${foot.y})`);
     }
   }
   previousOnShore=current;
   previousRain=wet;
 }
-assert.deepEqual([...visited],["rain","camp","dusk","wind"]);
+assert.deepEqual([...visited],["rain","camp","dusk","wind","forest"]);
 landscape.dispose();
 
-for(let x=5;x> -85;x-=.05){
-  const v=journeyMix(x,new THREE.Vector3());
+for(let x=5;x> -108;x-=.05){
+  const v=journeyMix(x,new THREE.Vector4());
   assert(v.toArray().every(val=>val>=0 && val<=1));
-  assert(Math.abs(v.x+v.y+v.z+rainAt(x)-1)<1e-9);
+  assert(Math.abs(v.x+v.y+v.z+v.w+rainAt(x)-1)<1e-9);
 }
 assert.equal(rainAt(-15),1);
 assert.equal(rainAt(-26),0);
@@ -192,31 +197,46 @@ const indoorsRest=residentRoute.route.find(phase=>phase.id==="rest" && phase.lev
 assert(insideHouse(...indoorsRest.at));
 assert.equal(residentRoute.sample(indoorsRest.start+3).y,upstairs);
 assert(residentRoute.sample(indoorsRest.start+3).sit>.84);
+const forestBuilding=buildCabin();
+forestBuilding.update(0,{cutCabin:true,instant:true});
+forestBuilding.group.updateMatrixWorld(true);
+const cabinRest=expanded.route.find(phase=>phase.id==="rest" && phase.level===loft);
+assert(insideCabin(...cabinRest.at));
+assert.equal(expanded.sample(cabinRest.start+3).room,"cabin");
+assert.equal(expanded.sample(cabinRest.start+3).y,loft);
+assert(expanded.sample(cabinRest.start+3).sit>.84);
+const forestStairs=expanded.route.filter(phase=>phase.id==="stairs");
+assert.deepEqual(forestStairs.map(phase=>phase.points[0][2]),[cabin.floor,loft,cabin.floor,loft]);
 const viewRay=new THREE.Raycaster(new THREE.Vector3(),new THREE.Vector3(0,-1,0));
-for(const phase of [ascent,descent]){
+function verifyStairs(route,group,steps,surface,phase){
   const landed=new Set();
-  let previous=residentRoute.sample(phase.start);
+  let previous=route.sample(phase.start);
   for(let i=1;i<phase.points.length*24;i++){
-    const pose=residentRoute.sample(phase.start+phase.duration*i/(phase.points.length*24));
+    const pose=route.sample(phase.start+phase.duration*i/(phase.points.length*24));
     assert(Math.hypot(pose.x-previous.x,pose.y-previous.y)<.076, "stair body advances continuously");
     for(const [side,foot] of pose.feet.entries()){
-      const solid=stairSurface(foot.x,foot.z);
+      const solid=surface(foot.x,foot.z);
       for(const toe of [-.096,.267]){
         const px=foot.x+toe*Math.sin(foot.yaw);
-        assert(foot.y+.025>=stairSurface(px,foot.z), "swinging toe and heel clear the riser");
+        assert(foot.y+.025>=surface(px,foot.z), "swinging toe and heel clear the riser");
       }
       if (Math.abs(foot.y-solid)>.001 || Math.abs(foot.x-previous.feet[side].x)>.0001) continue;
-      const tread=Math.floor((foot.x-stairs.x)/stairs.tread);
+      const tread=Math.floor((foot.x-steps.x)/steps.tread);
       if(landed.has(tread))continue;
       landed.add(tread);
       viewRay.ray.origin.set(foot.x,foot.y+.045,foot.z);
-      const hit=viewRay.intersectObject(cottage.group,true)[0];
+      const hit=viewRay.intersectObject(group,true)[0];
       assert(hit && Math.abs(hit.point.y-foot.y)<.014, `planted on actual geometry at tread ${tread}`);
     }
     previous=pose;
   }
-  assert(landed.size>=stairs.count, "both stair directions plant on each tread");
+  assert(landed.size>=steps.count, "both stair directions plant on each tread");
 }
+for(const phase of [ascent,descent])verifyStairs(residentRoute,cottage.group,stairs,stairSurface,phase);
+for(const phase of forestStairs){
+  verifyStairs(expanded,forestBuilding.group,cabinStairs,(x,z)=>cabinSurface({state:"stairs"},x,z),phase);
+}
+forestBuilding.dispose();
 const normalCoast=expanded.route.find(phase=>phase.track?.length>15);
 const slowCoast=residentRoute.route.find(phase=>phase.track?.length>15);
 assert(slowCoast.duration>=normalCoast.duration*1.24,"long walks use gentler cadence");
@@ -237,9 +257,12 @@ trailWorld.update(-38,-38,2,1);
 await until(()=>region("dusk").scene);
 assert(region("camp").scene);
 trailWorld.update(-73,-73,3,1);
-await until(()=>region("wind").scene);
+await until(()=>region("wind").scene && region("forest").scene);
 assert(!region("camp").scene,"old props were released");
 assert.equal(trailWorld.location.id,"wind");
+trailWorld.update(forestX,forestX,4,1);
+assert.equal(trailWorld.location.id,"forest");
+assert.equal(trailWorld.weights.w,1);
 trailWorld.dispose();
 
 const sideCamera=new THREE.PerspectiveCamera();

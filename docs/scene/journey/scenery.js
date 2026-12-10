@@ -1,6 +1,6 @@
 import * as THREE from "../../vendor/three/three.module.min.js";
 import { seeded } from "../math.js?v=4";
-import { terrainHeight } from "./landscape.js?v=1";
+import { terrainHeight } from "./landscape.js?v=2";
 
 export function scenery() {
   const group=new THREE.Group();

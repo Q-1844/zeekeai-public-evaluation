@@ -37,6 +37,7 @@ export class ObserverCamera {
     this.active = null;
     this.snap = false;
     this.home = null;
+    this.cabin = null;
   }
 
   resize(view, aspect) {
@@ -56,6 +57,10 @@ export class ObserverCamera {
     this.home = { x,z };
   }
 
+  setCabin(x,z) {
+    this.cabin = { x,z };
+  }
+
   select(mode, snap = false) {
     this.selection = mode;
     this.snap = snap;
@@ -67,16 +72,21 @@ export class ObserverCamera {
 
   update(delta, observations) {
     const observation = this.observation(observations);
-    const atHome = this.home && (this.selection==="home-shell" || this.selection==="home-section");
-    const mode = atHome || observation ? this.selection : "vista";
+    const inForest=this.selection==="forest-shell" || this.selection==="forest-section";
+    const fixed=inForest ? this.cabin
+      : this.selection==="home-shell" || this.selection==="home-section" ? this.home : null;
+    const mode = fixed || observation ? this.selection : "vista";
     const desired = this.desired;
-    if(atHome) {
-      const exterior=mode==="home-shell";
+    if(fixed) {
+      const exterior=mode.endsWith("-shell");
       const portrait=this.aspect<1;
-      const {x,z}=this.home;
-      const fov=portrait?49:38;
-      const distance=Math.max(exterior?21.9:20.5,8.7/(this.aspect*Math.tan(THREE.MathUtils.degToRad(fov*.5))));
-      desired.position.set(x+(exterior?(portrait?-3.48:-8.1):0),exterior?6.03:4.90,z+distance);
+      const {x,z}=fixed;
+      const fov=portrait ? (inForest?50:49) : (inForest?40:38);
+      const baseDistance=inForest ? (exterior?20.8:19.9) : (exterior?21.9:20.5);
+      const halfWidth=inForest ? 7.85 : 8.7;
+      const distance=Math.max(baseDistance,halfWidth/(this.aspect*Math.tan(THREE.MathUtils.degToRad(fov*.5))));
+      const offset=exterior ? (inForest ? (portrait?1.78:7.60) : (portrait?-3.48:-8.1)) : 0;
+      desired.position.set(x+offset,exterior?6.03:4.90,z+distance);
       desired.target.set(x,portrait?2.34:3.67,z-.74);
       desired.fov=fov;
     } else if (observation) {
@@ -104,7 +114,8 @@ export class ObserverCamera {
         // Keep the close observer outside the section face as the traveler
         // moves from the lower room to the loft.
         desired.position.x=x+.99;
-        desired.position.z=Math.max(desired.position.z,(this.home?.z??z)+5.8);
+        const building=observation.room==="cabin" ? this.cabin : this.home;
+        desired.position.z=Math.max(desired.position.z,(building?.z??z)+5.8);
       }
     } else {
       copy(desired, this.vista);

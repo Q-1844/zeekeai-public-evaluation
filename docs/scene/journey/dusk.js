@@ -1,6 +1,6 @@
 import * as THREE from "../../vendor/three/three.module.min.js";
-import { grass, scenery } from "./scenery.js?v=1";
-import { terrainHeight } from "./landscape.js?v=1";
+import { grass, scenery } from "./scenery.js?v=2";
+import { terrainHeight } from "./landscape.js?v=2";
 
 function boat(set) {
   const shape=[[-1.82,.026,.39],[-1.46,.36,.29],[-.77,.61,.20],[-.15,.69,.17],

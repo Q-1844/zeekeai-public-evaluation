@@ -1,8 +1,9 @@
 import * as THREE from "../../../vendor/three/three.module.min.js";
 import { createContactShadow } from "../resident-stage.js?v=2";
-import { createLumenBehavior } from "./behavior.js?v=4";
+import { createLumenBehavior } from "./behavior.js?v=5";
 import { createLumenModel } from "./model.js?v=1";
 import { houseSurface } from "../../home/plan.js?v=1";
+import { cabinSurface } from "../../journey/forest-plan.js?v=1";
 import { makeLanding,shoreline } from "./ground.js?v=2";
 
 function shorePosition(width,height) {
@@ -51,16 +52,17 @@ export class LumenStage {
     const neighbor=other&&[other.x-this.group.position.x,other.z-this.group.position.z];
     const state=this.behavior.sample(this.clock,{rain,neighbor});
     this.state=state;
-    const support = state.inside ? (x,z)=>houseSurface(state,x,z) : this.clothFloor;
+    const surface=state.room==="cabin" ? cabinSurface : houseSurface;
+    const support = state.inside ? (x,z)=>surface(state,x,z) : this.clothFloor;
     this.model.pose(state,support);
     const body=this.shadows[0];
-    const elevation = state.state==="stairs" ? houseSurface(state,state.x,state.z) : state.y;
+    const elevation = state.state==="stairs" ? surface(state,state.x,state.z) : state.y;
     body.mesh.position.set(state.x,elevation+.014,state.z);
     body.mesh.rotation.z=state.yaw;
     body.material.uniforms.uOpacity.value=.83;
     for(const [i,foot] of state.feet.entries()){
       const shadow=this.shadows[i+1];
-      const ground = state.state==="stairs" ? houseSurface(state,foot.x,foot.z) : state.y;
+      const ground = state.state==="stairs" ? surface(state,foot.x,foot.z) : state.y;
       shadow.mesh.position.set(foot.x,ground+.016,foot.z+.063);
       shadow.mesh.rotation.z=foot.yaw;
       shadow.material.uniforms.uOpacity.value=.79-2.5*Math.min(.20,Math.max(0,foot.y-ground));
@@ -69,8 +71,8 @@ export class LumenStage {
 
   observe() {
     if(!this.state)return null;
-    const {x,y,z,yaw,state,inside}=this.state;
-    return {id:"lumen",x:x+this.group.position.x,y:y+this.group.position.y,z:z+this.group.position.z,yaw,state,inside};
+    const {x,y,z,yaw,state,inside,room}=this.state;
+    return {id:"lumen",x:x+this.group.position.x,y:y+this.group.position.y,z:z+this.group.position.z,yaw,state,inside,room};
   }
 
   dispose(){
