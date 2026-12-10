@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import * as THREE from "../docs/vendor/three/three.module.min.js";
 import { ObserverCamera } from "../docs/scene/observer-camera.js";
+import { createLakesideHouse } from "../docs/scene/home/world.js";
+import { house, insideHouse, stairs, stairSurface, upstairs } from "../docs/scene/home/plan.js";
 import { createLandscape } from "../docs/scene/journey/landscape.js";
 import { JourneyWorld } from "../docs/scene/journey/world.js";
 import { expandShoreline, journeyMix, rainAt, stations, stationAt, trailZ } from "../docs/scene/journey/route.js";
@@ -178,6 +180,47 @@ for(let x=5;x> -85;x-=.05){
 }
 assert.equal(rainAt(-15),1);
 assert.equal(rainAt(-26),0);
+
+const cottage=createLakesideHouse();
+cottage.update(0,0,true,null,true,true);
+cottage.group.updateMatrixWorld(true);
+const residentRoute=createLumenBehavior({...expandShoreline(shoreline),hasHouse:true});
+const ascent=residentRoute.route.find(phase=>phase.id==="stairs" && phase.points[0][2]===house.floor);
+const descent=residentRoute.route.find(phase=>phase.id==="stairs" && phase.points[0][2]===upstairs);
+assert(ascent && descent && descent.start>ascent.start);
+const indoorsRest=residentRoute.route.find(phase=>phase.id==="rest" && phase.level===upstairs);
+assert(insideHouse(...indoorsRest.at));
+assert.equal(residentRoute.sample(indoorsRest.start+3).y,upstairs);
+assert(residentRoute.sample(indoorsRest.start+3).sit>.84);
+const viewRay=new THREE.Raycaster(new THREE.Vector3(),new THREE.Vector3(0,-1,0));
+for(const phase of [ascent,descent]){
+  const landed=new Set();
+  let previous=residentRoute.sample(phase.start);
+  for(let i=1;i<phase.points.length*24;i++){
+    const pose=residentRoute.sample(phase.start+phase.duration*i/(phase.points.length*24));
+    assert(Math.hypot(pose.x-previous.x,pose.y-previous.y)<.076, "stair body advances continuously");
+    for(const [side,foot] of pose.feet.entries()){
+      const solid=stairSurface(foot.x,foot.z);
+      for(const toe of [-.096,.267]){
+        const px=foot.x+toe*Math.sin(foot.yaw);
+        assert(foot.y+.025>=stairSurface(px,foot.z), "swinging toe and heel clear the riser");
+      }
+      if (Math.abs(foot.y-solid)>.001 || Math.abs(foot.x-previous.feet[side].x)>.0001) continue;
+      const tread=Math.floor((foot.x-stairs.x)/stairs.tread);
+      if(landed.has(tread))continue;
+      landed.add(tread);
+      viewRay.ray.origin.set(foot.x,foot.y+.045,foot.z);
+      const hit=viewRay.intersectObject(cottage.group,true)[0];
+      assert(hit && Math.abs(hit.point.y-foot.y)<.014, `planted on actual geometry at tread ${tread}`);
+    }
+    previous=pose;
+  }
+  assert(landed.size>=stairs.count, "both stair directions plant on each tread");
+}
+const normalCoast=expanded.route.find(phase=>phase.track?.length>15);
+const slowCoast=residentRoute.route.find(phase=>phase.track?.length>15);
+assert(slowCoast.duration>=normalCoast.duration*1.24,"long walks use gentler cadence");
+cottage.dispose();
 
 const trailWorld=new JourneyWorld(new THREE.Vector3(100,100,100),true);
 const until = async predicate => {

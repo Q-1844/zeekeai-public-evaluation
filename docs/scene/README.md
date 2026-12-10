@@ -10,6 +10,8 @@
 
 旅人沿雨幕湖岸、星夜营地、黄昏船湾和风过灰岬散步，中途会在测雨灯、营火、木船和风旗旁停留，再往回走。岸路、天空及湖面延续成同一片空间。天气由湖岸上的连续坐标决定，进入雨区时雨丝、水纹和窗面水珠会逐渐增多。原有「环境」预设继续控制雨幕湖岸。
 
+雨幕湖岸另一侧的木栈道通往旅人的双层家屋。旅人会进门、逐级上楼，在长凳歇一会再出门。跟随旅人时，临湖立面和楼梯前方的楼板会淡出，便于观察两层室内。「小屋外景」和「小屋室内」也可直接选看。屋外只有疏雨，屋顶遮住落入室内的雨丝。沿岸步频放慢约两成，入屋和上下楼各有独立节奏。
+
 岸路几何常驻，以便脚步、岸线和相邻区域保持连续。三个新区域的景物在接近时分别加载，远离后释放几何与材质。星光、晚霞、云层和倒影使用同一组环境权重。开启环境声音后，不同岸段会改变合成底噪的音色。
 
 玻璃仅在各个水珠的覆盖范围内合成折射，整张三维雨景使用相同分辨率的场景纹理。玻璃水珠使用弯曲的采样坐标、明暗弧线和高光表现折射。滑落水珠会收集较小的附着水珠，改变大小和速度，并留下逐渐消失的水痕。表单与文字在独立的可交互层，参与焦点管理与标准键盘输入。
@@ -20,6 +22,8 @@
 | `environment*.js` | 环境切换、天空光照、程序绘制的远景及其两种渲染路径 |
 | `webgl-world.js` | 透视相机、三维场景、尺寸与资源管理 |
 | `observer-camera.js` | 沉浸机位、近景与横向跟拍 |
+| `home/plan.js` / `world.js` | 家屋平面、栈道、剖视、楼板与踏步 |
+| `actors/lumen/actions/stairs.js` | 上下楼的支撑脚、摆脚与逐级落脚 |
 | `journey/route.js` / `landscape.js` | 连续岸路、站点、降雨范围及远山 |
 | `journey/world.js` / `camp.js` / `dusk.js` / `wind.js` | 区域预加载与释放、营地、船湾和风岬景物 |
 | `rain-data.js` / `rain-volume.js` | 三维粒子实例、局部照明和落地波纹 |
@@ -75,3 +79,5 @@
 跟拍参考 [Cinemachine Follow Camera](https://github.com/Unity-Technologies/com.unity.cinemachine/blob/main/com.unity.cinemachine/Documentation~/setup-follow-camera.md) 将镜头位移和瞄准分开处理。岸路用项目已有的 Three.js 对路线取样，行为层按等弧长安放每一步，景物与材质在此项目中绘制。
 
 横向机位借鉴了 [Cinemachine Position Composer](https://docs.unity.cn/Packages/com.unity.cinemachine@3.1/manual/CinemachinePositionComposer.html) 的跟拍容差。岸段预加载参考了 [Unreal Engine Level Streaming Volumes](https://dev.epicgames.com/documentation/en-us/unreal-engine/level-streaming-volumes-reference-in-unreal-engine) 在接近可见范围前加载区域的做法。
+
+家屋观察参考了 [Home 3D Viewer 的剖视](https://github.com/pspk001/home)。上楼动作参考了 [Pablo Mesquida 的楼梯步态记录](https://www.pablopx.com/en/notes/locomotion-stairs)，踏步高度和落脚共用家屋平面参数。

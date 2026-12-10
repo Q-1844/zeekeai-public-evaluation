@@ -36,6 +36,7 @@ export class ObserverCamera {
     this.selection = "vista";
     this.active = null;
     this.snap = false;
+    this.home = null;
   }
 
   resize(view, aspect) {
@@ -51,6 +52,10 @@ export class ObserverCamera {
     this.apply();
   }
 
+  setHome(x,z) {
+    this.home = { x,z };
+  }
+
   select(mode, snap = false) {
     this.selection = mode;
     this.snap = snap;
@@ -62,9 +67,19 @@ export class ObserverCamera {
 
   update(delta, observations) {
     const observation = this.observation(observations);
-    const mode = observation ? this.selection : "vista";
+    const atHome = this.home && (this.selection==="home-shell" || this.selection==="home-section");
+    const mode = atHome || observation ? this.selection : "vista";
     const desired = this.desired;
-    if (observation) {
+    if(atHome) {
+      const exterior=mode==="home-shell";
+      const portrait=this.aspect<1;
+      const {x,z}=this.home;
+      const fov=portrait?49:38;
+      const distance=Math.max(exterior?21.9:20.5,8.7/(this.aspect*Math.tan(THREE.MathUtils.degToRad(fov*.5))));
+      desired.position.set(x+(exterior?(portrait?-3.48:-8.1):0),exterior?6.03:4.90,z+distance);
+      desired.target.set(x,portrait?2.34:3.67,z-.74);
+      desired.fov=fov;
+    } else if (observation) {
       const { sideways, height, distance, aim, fov, sideView } = follow[mode];
       const { x, y, z } = observation;
       const portrait = this.aspect < 1;
@@ -84,6 +99,12 @@ export class ObserverCamera {
           desired.position.z += 1.55;
           desired.target.y -= .24;
         }
+      }
+      if(observation.inside && mode==="lumen"){
+        // Keep the close observer outside the section face as the traveler
+        // moves from the lower room to the loft.
+        desired.position.x=x+.99;
+        desired.position.z=Math.max(desired.position.z,(this.home?.z??z)+5.8);
       }
     } else {
       copy(desired, this.vista);

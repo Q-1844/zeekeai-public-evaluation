@@ -265,9 +265,12 @@ async function init(){
   }
   function renderLocation(){
     const followsLumen = cameraControl.selectedOptions[0]?.dataset.subject === "lumen";
-    locationLabel.hidden = cameraField.hidden || !followsLumen;
+    const followsHome = cameraControl.value.startsWith("home-");
+    locationLabel.hidden = cameraField.hidden || (!followsLumen && !followsHome);
     if (!locationLabel.hidden && webgl?.journey.location) {
-      const name = webgl.journey.location.name;
+      const resident=webgl.lumen.resident.visible ? webgl.lumen.state : null;
+      const name=resident?.inside ? (resident.state==="stairs"?"小屋楼梯":resident.y>2.7?"小屋二楼":"小屋一楼")
+        : followsHome ? "旅人的家" : webgl.journey.location.name;
       if (locationLabel.value !== name) locationLabel.value = name;
     }
   }
@@ -317,7 +320,7 @@ async function init(){
   // Keep the initial UI responsive and the fallback visible until the actual
   // GPU renderer has rendered a frame successfully.
   try{
-    const {WebGLWorld}=await import("./webgl-world.js?v=16");
+    const {WebGLWorld}=await import("./webgl-world.js?v=17");
     if(disposed)return;
     webgl=new WebGLWorld(root,compact,()=>{if(!disposed)useFallback();},()=>{
       if(!disposed && !shouldDraw() && world===webgl)paint(true);

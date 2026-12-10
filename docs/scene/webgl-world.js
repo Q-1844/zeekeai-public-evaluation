@@ -1,5 +1,5 @@
 import * as THREE from "../vendor/three/three.module.min.js";
-import { createRainVolume, createRipples } from "./rain-volume.js?v=12";
+import { createRainVolume, createRipples } from "./rain-volume.js?v=13";
 import { createWater } from "./water.js?v=13";
 import { createSky, createMist } from "./sky.js?v=11";
 import { createCurtainHaze, createCurtainSpray } from "./curtain-light.js?v=11";
@@ -7,9 +7,11 @@ import { heartPosition } from "./curtain-data.js?v=11";
 import { WetGlass } from "./wet-glass.js?v=11";
 import { PanelOptics } from "./panel-optics.js?v=8";
 import { clamp } from "./math.js?v=5";
-import { Inhabitants } from "./actors/inhabitants.js?v=3";
-import { ObserverCamera } from "./observer-camera.js?v=2";
+import { Inhabitants } from "./actors/inhabitants.js?v=4";
+import { ObserverCamera } from "./observer-camera.js?v=3";
 import { DEFAULT_TUNING } from "./rain-tuning.js?v=1";
+import { house } from "./home/plan.js?v=1";
+import { createLakesideHouse } from "./home/world.js?v=1";
 import { JourneyWorld } from "./journey/world.js?v=1";
 import { rainEdge } from "./journey/route.js?v=1";
 import { EnvironmentWorld } from "./environment-world.js?v=1";
@@ -54,7 +56,9 @@ export class WebGLWorld {
     this.inhabitants = new Inhabitants(compact);
     this.lumen = this.inhabitants.actors.get("lumen");
     this.journey = new JourneyWorld(this.lumen.model.light,compact,onSceneryReady);
-    this.lumen.group.add(this.journey.group);
+    this.lakesideHouse=createLakesideHouse();
+    this.lumen.group.add(this.journey.group,this.lakesideHouse.group);
+    this.rainAtGlass=1;
     this.maskCanvas = document.createElement("canvas");
     this.maskCanvas.width = 768;
     this.maskCanvas.height = 192;
@@ -102,7 +106,15 @@ export class WebGLWorld {
     this.environment.setPortrait(width < height);
     this.inhabitants.resize(width,height);
     const shore = this.lumen.group.position.x;
-    for (const part of this.wide.parts) part.material.uniforms.uDryEdge?.value.set(shore+rainEdge[0],shore+rainEdge[1]);
+    const z = this.lumen.group.position.z+house.front;
+    this.houseX=shore+house.x+house.width/2;
+    this.observer.setHome(this.houseX,z);
+    for (const part of this.wide.parts) {
+      part.material.uniforms.uDryEdge?.value.set(shore+rainEdge[0],shore+rainEdge[1]);
+      part.material.uniforms.uHouseBounds?.value.set(
+        shore+house.x-.23,z-house.depth-.37,shore+house.x+house.width+.23,z+.34
+      );
+    }
     const view = viewSetup(width, height);
     this.heart.rain.material.uniforms.uMaskDistance.value = view.distance - heartPosition[1];
     this.observer.resize(view, width / Math.max(1, height));
@@ -172,18 +184,26 @@ export class WebGLWorld {
     this.observer.update(instant ? 0 : delta,observations);
     const shore = this.lumen.group.position.x;
     const x = this.camera.position.x;
-    const upcoming = this.observer.observation(observations)?.x ?? x;
+    const followed=this.observer.observation(observations);
+    const upcoming = followed?.x ?? x;
+    const atHouse=Math.abs(x-this.houseX);
+    const cutaway=this.observer.selection==="home-section" || followed?.inside===true;
+    this.lakesideHouse.update(time,delta,cutaway,
+      this.lumen.resident.visible ? this.lumen.state : null,atHouse<42,instant);
     this.journey.update(x-shore,upcoming-shore,time,this.renderer.getPixelRatio());
     sky.uJourney.value.copy(this.journey.weights);
     water.uJourney.value.copy(this.journey.weights);
-    const rain = this.journey.rain;
-    this.glass.material.uniforms.uWetness.value = rain;
+    const homeView=1-THREE.MathUtils.smoothstep(Math.abs(this.observer.current.target.x-this.houseX),6.0,11.6);
+    const rain=this.journey.rain*(1-.63*homeView);
+    const curtain=this.intensity.heart*(1-homeView);
+    this.rainAtGlass=rain;
+    this.glass.material.uniforms.uWetness.value=rain;
     this.wide.group.visible = this.intensity.wide > 0 && x-shore > -41;
     this.wide.mist.mesh.visible = rain > .02;
-    this.heart.group.visible = this.intensity.heart > 0 && x-shore > -35;
+    this.heart.group.visible = curtain > .006 && x-shore > -35;
     water.uTime.value = time;
     water.uIntensity.value = this.intensity.wide * rain;
-    water.uHeart.value = this.intensity.heart;
+    water.uHeart.value = curtain;
     water.uFire.value = this.fire.group.visible ? fireFlicker(time) : 0;
     if (this.fire.group.visible) this.fire.update(time, this.renderer.getPixelRatio());
     for (const layer of ["wide", "heart"]) {
@@ -192,7 +212,7 @@ export class WebGLWorld {
       for (const part of parts) {
         const { uTime, uIntensity } = part.material.uniforms;
         uTime.value = time;
-        if (uIntensity) uIntensity.value = this.intensity[layer];
+        if (uIntensity) uIntensity.value = layer==="heart" ? curtain : this.intensity.wide;
       }
     }
     this.optics.update(this.viewport, this.glass.target);
@@ -201,7 +221,7 @@ export class WebGLWorld {
 
   renderOptics(delta = 0) {
     this.optics.update(this.viewport, this.glass.target);
-    this.glass.compose(this.renderer, delta, 1.04 * this.journey.rain);
+    this.glass.compose(this.renderer, delta, 1.04 * this.rainAtGlass);
   }
 
   dispose() {
@@ -211,6 +231,7 @@ export class WebGLWorld {
     }
     this.fire.dispose();
     this.journey.dispose();
+    this.lakesideHouse.dispose();
     this.inhabitants.dispose();
     this.mask.dispose();
     this.water.dispose();
