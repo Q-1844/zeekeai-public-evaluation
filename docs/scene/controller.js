@@ -326,7 +326,7 @@ async function init(){
   // Keep the initial UI responsive and the fallback visible until the actual
   // GPU renderer has rendered a frame successfully.
   try{
-    const {WebGLWorld}=await import("./webgl-world.js?v=18");
+    const {WebGLWorld}=await import("./webgl-world.js?v=19");
     if(disposed)return;
     webgl=new WebGLWorld(root,compact,()=>{if(!disposed)useFallback();},()=>{
       if(!disposed && !shouldDraw() && world===webgl)paint(true);

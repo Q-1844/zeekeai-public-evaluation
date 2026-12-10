@@ -48,17 +48,25 @@ export function carpentry() {
     if(parent!==front) return mat;
     if(!facade.has(mat)){
       const copy=mat.clone();
+      copy.onBeforeCompile=mat.onBeforeCompile;
+      copy.customProgramCacheKey=mat.customProgramCacheKey;
       facade.set(mat,copy);
       paints.add(copy);
     }
     return facade.get(mat);
   }
-  function box(mat,position,size,angles=[0,0,0],parent=group) {
+  function instance(geometry,mat,position,size,angles=[0,0,0],parent=group) {
     if(!batches.has(parent)) batches.set(parent,new Map());
-    const lists=batches.get(parent);
+    const shapes=batches.get(parent);
+    if(!shapes.has(geometry))shapes.set(geometry,new Map());
+    const lists=shapes.get(geometry);
+    geometries.add(geometry);
     const paint=paintFor(mat,parent);
     if(!lists.has(paint)) lists.set(paint,[]);
     lists.get(paint).push({position,size,angles});
+  }
+  function box(mat,position,size,angles,parent) {
+    instance(boxGeometry,mat,position,size,angles,parent);
   }
   function mesh(geometry,mat,position,angles=[0,0,0],parent=group) {
     const shape=new THREE.Mesh(geometry,paintFor(mat,parent));
@@ -77,18 +85,20 @@ export function carpentry() {
   const instances=[];
   function assemble() {
     const element=new THREE.Object3D();
-    for(const [parent,lists] of batches)for(const [paint,records] of lists){
-      const run=new THREE.InstancedMesh(boxGeometry,paint,records.length);
-      for(const [i,record] of records.entries()){
-        element.position.set(...record.position);
-        element.scale.set(...record.size);
-        element.rotation.set(...record.angles);
-        element.updateMatrix();
-        run.setMatrixAt(i,element.matrix);
+    for(const [parent,shapes] of batches)for(const [geometry,lists] of shapes){
+      for(const [paint,records] of lists){
+        const run=new THREE.InstancedMesh(geometry,paint,records.length);
+        for(const [i,record] of records.entries()){
+          element.position.set(...record.position);
+          element.scale.set(...record.size);
+          element.rotation.set(...record.angles);
+          element.updateMatrix();
+          run.setMatrixAt(i,element.matrix);
+        }
+        run.computeBoundingSphere();
+        parent.add(run);
+        instances.push(run);
       }
-      run.computeBoundingSphere();
-      parent.add(run);
-      instances.push(run);
     }
     batches.clear();
   }
@@ -105,5 +115,5 @@ export function carpentry() {
     for(const resource of [...geometries,...paints,...textures])resource.dispose();
     group.clear();
   }
-  return {group,front,door,finish,box,bar,mesh,assemble,setFacade,dispose};
+  return {group,front,door,finish,box,bar,mesh,instance,assemble,setFacade,dispose};
 }

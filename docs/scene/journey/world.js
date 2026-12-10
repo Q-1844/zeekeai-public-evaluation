@@ -6,7 +6,7 @@ const load = {
   camp: () => import("./camp.js?v=2"),
   dusk: () => import("./dusk.js?v=2"),
   wind: () => import("./wind.js?v=2"),
-  forest: () => import("./forest.js?v=1")
+  forest: () => import("./forest.js?v=2")
 };
 
 export class JourneyWorld {

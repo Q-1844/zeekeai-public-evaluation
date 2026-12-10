@@ -1,31 +1,33 @@
 import * as THREE from "../../vendor/three/three.module.min.js";
-import { carpentry, woodGrain } from "../home/kit.js?v=1";
+import { carpentry } from "../home/kit.js?v=2";
 import { cabin, cabinStairs, loft, readingSeat, stairEnd } from "./forest-plan.js?v=1";
+import { fitSurface, forestWindow, stoneSurface, timberSurface } from "./forest-materials.js?v=1";
 
 export const chimney = {x:cabin.x+8.63,y:cabin.ridge-.23,z:cabin.front-3.94};
 
 export function buildCabin() {
   const kit=carpentry();
-  const {box,bar,mesh,finish,group,front:facade,door}=kit;
+  const {box,bar,mesh,instance,finish,group,front:facade,door}=kit;
   const {x,width,front,depth,floor,eaves,ridge,doorX,doorWidth,doorHeight}=cabin;
   const right=x+width,back=front-depth,mid=x+width*.5;
-  const pine=woodGrain(12721,false),grayed=woodGrain(7049,true);
-  const heartwood=finish(0xa37b50,0x51352a,.37,pine);
-  const grain=finish(0x77533c,0x3f2a23,.42,pine);
-  const pitch=finish(0x49372e,0x272024,.47,pine);
-  const red=finish(0x69422e,0x442c23,.50,pine);
-  const cedar=[grain,red,finish(0x876045,0x482f24,.46,pine)];
-  const lining=finish(0xaf8b64,0x60452e,.39,grayed);
+  const wood=timberSurface(), mineral=stoneSurface();
+  const timber=(color,base,amount)=>fitSurface(finish(color,base,amount,wood),3.1,.43);
+  const heartwood=timber(0xa88058,0x543e2d,.32);
+  const grain=timber(0x856548,0x3a2e28,.34);
+  const pitch=timber(0x4a3b32,0x262027,.34);
+  const red=timber(0x75503a,0x3f2c27,.36);
+  const cedar=[grain,red,timber(0x947154,0x3f342c,.33)];
+  const lining=fitSurface(finish(0xb89870,0x5c4532,.39,wood),.73,1.36);
   const charcoal=finish(0x383c3b,0x202826,.49);
-  const slate=finish(0x383e38,0x24342d,.36,grayed);
+  const slate=fitSurface(finish(0x3b4645,0x253333,.32,mineral),1.19,.81);
   const edge=finish(0x5b594a,0x313a30,.34);
-  const stone=[0x6f6f5e,0x565b51,0x82816a].map(c=>finish(c,0x31362e,.41));
+  const stone=[0x71766b,0x555d53,0x85816e].map(c=>fitSurface(finish(c,0x303731,.36,mineral),1.06,1.06));
   const copper=finish(0xbe8753,0x58301c,.46);
   const flame=finish(0xffb369,0xff9952,1.02);
   const cloth=finish(0x5a7666,0x2a4b38,.33);
   const blanket=finish(0xad6450,0x632d25,.53);
   const flax=finish(0xdec396,0x754e2d,.42);
-  const pane=finish(0xb6c7b3,0x62504a,.12,null,{transparent:true,opacity:.20,depthWrite:false});
+  const pane=forestWindow(finish(0xb8cbd0,0x596767,.10,null,{transparent:true,opacity:.23,depthWrite:false}));
   const zero=[0,0,0];
 
   function boards(mat,left,right,bottom,top,z,parent=group,thickness=.16){
@@ -80,6 +82,13 @@ export function buildCabin() {
   for(const end of [x,right])box(lining,[end+(end===x?.125:-.125),(eaves+floor)/2,(back+front)*.5],[.07,eaves-floor,depth-.16]);
   for(const corner of [x+.085,right-.085])for(const zz of [front+.068,back-.068])
     box(pitch,[corner,(eaves+floor)*.5,zz],[.22,eaves-floor,.14]);
+  for(const h of [floor,loft]){
+    box(grain,[mid,h+.14,back+.166],[width-.36,.235,.081]);
+    box(heartwood,[mid,h+.271,back+.188],[width-.36,.038,.079]);
+  }
+  for(const px of [x+3.16,x+7.67])
+    box(pitch,[px,(eaves+floor)*.5,back+.177],[.17,eaves-floor,.15]);
+  box(pitch,[mid,loft-.16,back+.215],[width-.33,.19,.26]);
 
   const frameLeft=doorX-doorWidth*.5, frameRight=doorX+doorWidth*.5;
   for(const px of [frameLeft,frameRight])boards(pitch,px-.064,px+.064,floor,floor+doorHeight,front+.132,facade,.23);
@@ -154,7 +163,13 @@ export function buildCabin() {
     bar(pitch,[mid+f*width*.499,eaves-.045,front+.115],[mid,ridge-.062,front+.115],.117,.119);
   box(stone[0],[chimney.x,chimney.y-.91,chimney.z],[.63,1.82,.67]);
   for(let i=0;i<9;i++){
-    box(stone[i%3],[chimney.x,chimney.y-1.72+i*.193,chimney.z+.343],[.66,.176,.048]);
+    const py=chimney.y-1.72+i*.193;
+    const joint=i%2===0?.085:-.083;
+    for(const side of [-1,1]){
+      const length=.322-side*joint;
+      box(stone[(i+side+3)%3],[chimney.x+joint+side*(length+.010)*.5,py,chimney.z+.343],
+        [length,.176,.054]);
+    }
   }
   box(charcoal,[chimney.x,chimney.y+.04,chimney.z],[.78,.14,.79]);
 
@@ -165,19 +180,27 @@ export function buildCabin() {
     box(pitch,[px,floor+1.32,front+1.43],[.127,2.66,.131]);
     bar(grain,[px,floor+2.03,front+1.43],[px,floor+2.64,front+.87],.088);
   }
-  function pendant(px,py,pz,power) {
+  function pendant(px,py,pz) {
     mesh(new THREE.CylinderGeometry(.115,.245,.16,12,1,true),copper,[px,py,pz]);
     mesh(new THREE.CylinderGeometry(.117,.125,.07,12),flame,[px,py-.099,pz]);
     box(charcoal,[px,py+.18,pz],[.024,.24,.026]);
-    const light=new THREE.PointLight(0xffb572,power,5.3,2);
-    light.position.set(px,py-.18,pz);group.add(light);
+  }
+  function lamp(color,power,x,y,z,range) {
+    const light=new THREE.PointLight(color,power,range,2);
+    light.position.set(x,y,z);group.add(light);
     return light;
   }
-  const lantern=pendant(doorX+.91,floor+2.28,front+.79,8.6);
-  for(let i=0;i<8;i++){
-    const px=x+.50+(i%4)*.205,py=floor+.096+Math.floor(i/4)*.17;
-    mesh(new THREE.CylinderGeometry(.105,.118,.415,7),pitch,[px,py,front+.42],[Math.PI/2,0,0]);
-    mesh(new THREE.CylinderGeometry(.092,.092,.016,8),heartwood,[px,py,front+.636],[Math.PI/2,0,0]);
+  pendant(doorX+.91,floor+2.28,front+.79);
+  const lantern=lamp(0xffb176,8.7,doorX+.91,floor+2.10,front+.91,5.0);
+  const logShape=new THREE.CylinderGeometry(.87,1,1,7);
+  const logEnd=new THREE.CylinderGeometry(1,1,1,8);
+  for(let i=0;i<10;i++){
+    const px=x+.50+(i%4)*.203+Math.floor(i/4)*.074;
+    const py=floor+.095+Math.floor(i/4)*.157;
+    const end=front+.633+.052*Math.sin(i*2.1);
+    const radius=.102+.015*Math.sin(i*3.6);
+    instance(logShape,pitch,[px,py,end-.208],[radius,.435,radius],[Math.PI/2,0,0]);
+    instance(logEnd,heartwood,[px,py,end+.012],[radius*.85,.018,radius*.85],[Math.PI/2,0,0]);
   }
 
   const fx=x+1.34,fz=back+1.38;
@@ -187,7 +210,9 @@ export function buildCabin() {
   box(flame,[fx,floor+.67,fz+.37],[.66,.43,.035]);
   for(const xx of [-.245,0,.245])box(charcoal,[fx+xx,floor+.67,fz+.392],[.029,.443,.052]);
   mesh(new THREE.CylinderGeometry(.102,.108,1.68,10),charcoal,[fx,floor+2.00,fz-.02]);
-  pendant(fx+.39,floor+1.52,fz+.77,4.7);
+  // The hearth lights the nearby wood and stove, with the table lamp providing
+  // the wider fill downstairs rather than a light for every glowing fixture.
+  lamp(0xffa160,5.25,fx+.22,floor+.87,fz+.81,3.15);
 
   const tx=x+7.52,tz=back+1.25;
   box(cloth,[tx,floor+.015,tz],[3.32,.019,1.84]);
@@ -198,7 +223,8 @@ export function buildCabin() {
     new THREE.Vector2(.167,.116),new THREE.Vector2(.095,.182),new THREE.Vector2(.086,.22)],15),
     charcoal,[tx-.47,floor+.969,tz+.15]);
   for(const off of [.25,.59])mesh(new THREE.CylinderGeometry(.079,.067,.12,12),flax,[tx+off,floor+1.026,tz+.112]);
-  pendant(tx,floor+2.38,tz,9.0);
+  pendant(tx,floor+2.38,tz);
+  lamp(0xffc594,9.6,tx-.27,floor+2.18,tz+.34,6.15);
   box(heartwood,[x+4.92,floor+1.49,back+.33],[2.06,.084,.49]);
   for(let i=0;i<8;i++)box([flax,blanket,cloth,pitch][i%4],[x+4.06+i*.172,floor+1.683,back+.32],[.124,.226+.067*Math.sin(i),.23]);
 
@@ -215,13 +241,14 @@ export function buildCabin() {
     box([blanket,flax,cloth,red][i%4],[x+4.98+i*.185,loft+1.385,back+.305],
       [.13,.265+.085*Math.sin(i*1.75),.27],[0,0,(i%3-1)*.043]);
   }
-  pendant(x+5.11,loft+2.30,back+1.4,7.7);
+  pendant(x+5.11,loft+2.30,back+1.4);
+  lamp(0xffb978,10.8,x+6.75,loft+1.91,back+1.92,7.25);
   const [seatX,seatZ]=readingSeat;
   box(heartwood,[seatX+.34,loft+.35,seatZ],[.61,.135,1.42]);
   box(blanket,[seatX+.35,loft+.427,seatZ],[.58,.075,1.37]);
   box(pitch,[seatX+.64,loft+.71,seatZ],[.09,.589,1.43]);
   for(const dz of [-.51,.51])box(pitch,[seatX+.377,loft+.178,seatZ+dz],[.12,.35,.123]);
-  pendant(seatX-.19,loft+2.24,front-2.07,6.3);
+  pendant(seatX-.19,loft+2.24,front-2.07);
   kit.assemble();
 
   let closed=1;
@@ -236,7 +263,7 @@ export function buildCabin() {
       swing=(1-THREE.MathUtils.smoothstep(Math.abs(visitor.z-front),.98,1.93))*1.36;
     door.rotation.y=visit?.instant ? swing : THREE.MathUtils.damp(door.rotation.y,swing,6.7,dt);
     door.visible=closed>.038 || door.rotation.y>.12;
-    lantern.intensity=8.55+.22*Math.sin(3.26*time);
+    lantern.intensity=8.66+.16*Math.sin(3.26*time);
   }
   return {group,update,dispose:kit.dispose};
 }

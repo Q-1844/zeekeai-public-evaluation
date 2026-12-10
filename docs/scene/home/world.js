@@ -1,5 +1,5 @@
 import * as THREE from "../../vendor/three/three.module.min.js";
-import { carpentry, woodGrain } from "./kit.js?v=1";
+import { carpentry, woodGrain } from "./kit.js?v=2";
 import { furnish } from "./furnishings.js?v=1";
 import { house, porch, stairs, stairEnd, upstairs, doorwayZ } from "./plan.js?v=1";
 

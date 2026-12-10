@@ -1,25 +1,27 @@
 import * as THREE from "../../vendor/three/three.module.min.js";
 import { seeded } from "../math.js?v=4";
-import { buildCabin, chimney } from "./forest-cabin.js?v=1";
+import { buildCabin, chimney } from "./forest-cabin.js?v=2";
 import { terrainHeight } from "./landscape.js?v=2";
 import { grass, scenery } from "./scenery.js?v=2";
 
-function crown(seed) {
+function crown(seed, count) {
   const random=seeded(seed);
   const profile=[
     [.18,.16],[.23,.80],[.28,.96],[.34,.60],[.40,.73],[.44,.76],
     [.51,.46],[.57,.65],[.63,.55],[.69,.33],[.75,.42],
     [.82,.28],[.89,.23],[.95,.136],[1,.014]
   ];
-  const count=17, p=[],color=[],indices=[];
+  const p=[],color=[],indices=[];
   for(const [i,[y,radius]] of profile.entries()){
     for(let j=0;j<count;j++){
       const angle=j/count*Math.PI*2 + .12*i;
-      const width=radius*(.76+random()*.31+.19*Math.sin(angle*5-y*9));
-      const dip=(random()-.5)*.106*(1-y);
+      const branch=Math.cos(angle*5-y*9.4);
+      const width=radius*(.78+random()*.26+.22*branch);
+      const dip=((random()-.5)*.075-.048*branch)*(1-y);
       p.push(Math.cos(angle)*width+.11*y,y+dip,Math.sin(angle)*width*.91);
-      const lit=.73+.24*Math.max(0,Math.cos(angle+1.70))+random()*.115;
-      color.push(lit,lit,lit);
+      const upper=i%3===0?.12:0;
+      const lit=.56+.30*Math.max(0,Math.cos(angle+1.99))+.11*branch+upper+random()*.14;
+      color.push(lit*(1+upper*.41),lit,lit*(1-upper*.53));
       if(i){
         const n=i*count+j,next=i*count+(j+1)%count;
         indices.push(n-count,next-count,n,next-count,next,n);
@@ -44,7 +46,12 @@ function trees(set,compact) {
     }
   const needles=new THREE.MeshBasicMaterial({color:0xffffff,side:THREE.DoubleSide,vertexColors:true});
   const bark=new THREE.MeshBasicMaterial({color:0xffffff});
-  const groups=[2803,1501].map(seed=>new THREE.InstancedMesh(crown(seed),needles,front.length/2));
+  const nearCount=4+each;
+  const groups=[
+    new THREE.InstancedMesh(crown(2803,17),needles,Math.ceil(nearCount/2)),
+    new THREE.InstancedMesh(crown(1501,17),needles,Math.floor(nearCount/2)),
+    new THREE.InstancedMesh(crown(6012,9),needles,front.length-nearCount)
+  ];
   const trunks=new THREE.InstancedMesh(new THREE.CylinderGeometry(.50,1,1,7),bark,front.length);
   const pose=new THREE.Object3D(), base=new THREE.Color();
   for (const [i,[x,z,h]] of front.entries()) {
@@ -58,13 +65,14 @@ function trees(set,compact) {
     pose.scale.set(h*.025,h*.74,h*.021);
     pose.updateMatrix();
     trunks.setMatrixAt(i,pose.matrix);
-    trunks.setColorAt(i,base.set(0x3e3931).lerp(new THREE.Color(0x778e78),depth*.72));
+    trunks.setColorAt(i,base.set(0x3d3934).lerp(new THREE.Color(0x7d8e80),depth*.72));
     pose.position.set(x,y+h*.053,z);
     pose.scale.set(radius,h*.93,radius);
     pose.updateMatrix();
-    const branch=groups[i%2],index=Math.floor(i/2);
+    const branch=i<nearCount ? groups[i%2] : groups[2];
+    const index=i<nearCount ? Math.floor(i/2) : i-nearCount;
     branch.setMatrixAt(index,pose.matrix);
-    branch.setColorAt(index,base.set(0x234737).lerp(new THREE.Color(0x9aac8c),depth*.69).multiplyScalar(.78+random()*.32));
+    branch.setColorAt(index,base.set(0x2a4c40).lerp(new THREE.Color(0x9cac94),depth*.73).multiplyScalar(.78+random()*.32));
   }
   set.group.add(trunks,...groups);
 }
@@ -85,11 +93,12 @@ function fogLayers(set) {
         float wind=uTime*.12;
         float ripple=.68+.19*sin(paper.x*17.-wind)+.12*cos(paper.x*39.+wind*.74);
         float slope=h+.075*sin(paper.x*14.1+wind);
-        float body=exp(-pow((slope-.34)*3.2,2.));
+        float ridge=(slope-.34)*3.2;
+        float body=exp(-ridge*ridge);
         float feather=smoothstep(.0,.24,h)*(1.-smoothstep(.56,1.,h));
         float edges=smoothstep(.0,.19,paper.x)*(1.-smoothstep(.84,1.,paper.x));
-        vec3 hue=mix(vec3(.30,.40,.30),vec3(.52,.54,.38),ripple);
-        gl_FragColor=vec4(hue,body*feather*edges*ripple*.23);
+        vec3 hue=mix(vec3(.27,.37,.34),vec3(.48,.51,.42),ripple);
+        gl_FragColor=vec4(hue,body*feather*edges*ripple*.26);
         #include <colorspace_fragment>
       }`
   });
@@ -162,12 +171,28 @@ export function buildRegion(compact) {
     [-105.5,-13.34,1.78,1.1,79],[-91.07,-17.0,1.54,.72,46]
   ],[0x688d62,0x6c7953,0x567c58,0x8b9270],95234,.51);
   const random=seeded(298145);
-  for(const [x0,z0,radius] of [[-104.36,-8.76,1.06],[-91.7,-6.46,.59],[-87.1,-8.0,.81],[-102.95,-13.87,.79]]){
+  const clusters=[[-104.36,-8.76,1.06],[-91.7,-6.46,.59],[-87.1,-8.0,.81],[-102.95,-13.87,.79]];
+  const rockShape=new THREE.IcosahedronGeometry(1,1);
+  const position=rockShape.getAttribute("position"), streaks=[];
+  for(let i=0;i<position.count;i++){
+    const y=position.getY(i),x=position.getX(i),z=position.getZ(i);
+    const weathered=.91+.09*Math.cos(x*9+z*7)*Math.sin(y*8-z*9);
+    const top=THREE.MathUtils.smoothstep(y,-.75,.65);
+    streaks.push(weathered*(.62+.38*top),weathered*(.66+.34*top),weathered*(.64+.36*top));
+  }
+  rockShape.setAttribute("color",new THREE.Float32BufferAttribute(streaks,3));
+  const rocks=new THREE.InstancedMesh(rockShape,new THREE.MeshLambertMaterial({vertexColors:true}),clusters.length*6);
+  const rock=new THREE.Object3D(), color=new THREE.Color();
+  let index=0;
+  for(const [x0,z0,radius] of clusters){
     for(let i=0;i<6;i++){
       const x=x0+(random()-.5)*1.16,z=z0+(random()-.5)*1.28,y=terrainHeight(x,z);
-      const rock=set.mesh("stone",i%2?0x576453:0x696953,[x,y+.15,z],
-        [radius*(.34+random()*.44),radius*(.22+random()*.38),radius*(.31+random()*.40)]);
+      rock.position.set(x,y+.12,z);
+      rock.scale.set(radius*(.34+random()*.44),radius*(.22+random()*.38),radius*(.31+random()*.40));
       rock.rotation.set(random()*.29,random()*Math.PI,random()*.43);
+      rock.updateMatrix();
+      rocks.setMatrixAt(index,rock.matrix);
+      rocks.setColorAt(index++,color.set(i%2?0x5f6d60:0x767365));
     }
   }
   const signX=-91.59,signZ=-9.76,ground=terrainHeight(signX,signZ);
@@ -175,7 +200,7 @@ export function buildRegion(compact) {
   set.mesh("box",0x97704c,[signX+.18,ground+1.264,signZ+.022],[.75,.24,.09]).rotation.z=.075;
   set.mesh("box",0x523d32,[signX+.27,ground+1.257,signZ+.071],[.41,.031,.015]).rotation.z=.075;
 
-  set.group.add(greens.mesh,cabin.group,smoke.mesh);
+  set.group.add(rocks,greens.mesh,cabin.group,smoke.mesh);
   return {
     group:set.group,
     update(time,ratio,visit){
