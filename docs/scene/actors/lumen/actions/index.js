@@ -7,8 +7,13 @@ import watchWater from "./watch-water.js?v=1";
 import rest from "./rest.js?v=1";
 import touch from "./rain-touch.js?v=1";
 import lantern,{carry} from "./lantern.js?v=1";
+import shelterLantern from "./shelter-lantern.js?v=1";
+import braceWind from "./brace-wind.js?v=1";
+import listen from "./listen.js?v=1";
 
-export const actions=new Map([idle,walk,stairs,turn,survey,watchWater,rest,touch,carry,lantern].map(clip=>[clip.id,clip]));
+export const actions=new Map([
+  idle,walk,stairs,turn,survey,watchWater,rest,touch,carry,lantern,shelterLantern,braceWind,listen
+].map(clip=>[clip.id,clip]));
 
 export function poseLayers(requests,state,capabilities) {
   const active=new Map();

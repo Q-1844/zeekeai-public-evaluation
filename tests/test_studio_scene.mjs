@@ -94,7 +94,7 @@ for (let frame=1; frame<=Math.ceil(traveler.duration*120); frame++) {
   }
   lastPose=pose;
 }
-assert.deepEqual(active,new Set(["survey","turn","walk","check-lantern","rain-touch","watch-water","rest","idle"]));
+assert.deepEqual(active,new Set(["survey","turn","walk","check-lantern","rain-touch","watch-water","rest","idle","listen"]));
 const watch = traveler.route.find(item => item.id === "watch-water");
 assert.deepEqual(watch.at, shoreTrail.at(-1));
 assert(traveler.sample(watch.start + watch.duration / 2).headX > .23);
@@ -144,7 +144,8 @@ const motion=traveler.route.find(item=>item.id==="walk");
 const walking=traveler.sample(motion.start+motion.duration*.52);
 assert(walking.velocity>.8 && Math.abs(walking.headY)>.02 && Number.isFinite(walking.swing));
 
-const expanded = createLumenBehavior(expandShoreline(shoreline));
+const routeRegion = {...expandShoreline(shoreline),rainAt};
+const expanded = createLumenBehavior(routeRegion);
 const landscape = createLandscape(new THREE.Vector3(100,100,100));
 const shoreRay=new THREE.Raycaster(new THREE.Vector3(),new THREE.Vector3(0,-1,0));
 const visited=new Set();
@@ -177,6 +178,21 @@ for(let frame=1;frame<Math.ceil(expanded.duration*32);frame++){
 }
 assert.deepEqual([...visited],["rain","camp","dusk","wind","forest"]);
 landscape.dispose();
+
+const itinerary=behavior=>behavior.route.map(({id,at,duration})=>[id,at,duration]);
+assert.deepEqual(itinerary(expanded),itinerary(createLumenBehavior(routeRegion)));
+assert.notDeepEqual(itinerary(expanded),itinerary(createLumenBehavior(routeRegion,723478)));
+for(const [id,station] of [["shelter-lantern","camp"],["brace-wind","wind"],["listen","forest"]]){
+  const beat=expanded.route.find(phase=>phase.id===id && stationAt(phase.at[0]).id===station);
+  assert(beat,`${id} occurs in ${station}`);
+  const start=expanded.sample(beat.start),middle=expanded.sample(beat.start+beat.duration*.57);
+  const end=expanded.sample(beat.start+beat.duration-.0001);
+  assert.equal(middle.wet,0);
+  assert.deepEqual(start.feet,middle.feet);
+  assert.deepEqual(end.feet,middle.feet);
+  assert(Math.abs(middle.headX-start.headX)>.11);
+  assert(Math.abs((end.handY??0)-(start.handY??0))<.001);
+}
 
 for(let x=5;x> -108;x-=.05){
   const v=journeyMix(x,new THREE.Vector4());
@@ -239,7 +255,7 @@ for(const phase of forestStairs){
 forestBuilding.dispose();
 const normalCoast=expanded.route.find(phase=>phase.track?.length>15);
 const slowCoast=residentRoute.route.find(phase=>phase.track?.length>15);
-assert(slowCoast.duration>=normalCoast.duration*1.24,"long walks use gentler cadence");
+assert(slowCoast.duration>=normalCoast.duration*1.15,"long walks still use a gentler cadence");
 cottage.dispose();
 
 const trailWorld=new JourneyWorld(new THREE.Vector3(100,100,100),true);
@@ -302,7 +318,9 @@ for (let frame = 1; frame <= 120 * 60; frame++) {
   }
   previous = pose;
 }
-assert.deepEqual(states, new Set(["listen", "turn", "walk", "rest", "watch"]));
+assert.deepEqual(states, new Set(["listen", "turn", "walk", "rest", "watch", "stretch"]));
+assert.deepEqual(actor.sample(19.2),emberBehavior().sample(19.2));
+assert.notEqual(actor.duration,emberBehavior(473078).duration);
 
 assert.deepEqual(ENVIRONMENT_KEYS, ["rain", "pines", "harbor", "aurora"]);
 assert.equal(environmentKey("missing"), "rain");

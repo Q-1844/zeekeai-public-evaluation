@@ -1,7 +1,7 @@
 import * as THREE from "../../vendor/three/three.module.min.js";
 import { seeded, TAU } from "../math.js?v=4";
-import { EMBER_SHORE, emberBehavior } from "./ember-behavior.js?v=1";
-import { createEmberModel } from "./ember-model.js?v=1";
+import { EMBER_SHORE, emberBehavior } from "./ember-behavior.js?v=2";
+import { createEmberModel } from "./ember-model.js?v=2";
 
 function shoreGeometry() {
   const random=seeded(8033);
@@ -146,7 +146,7 @@ function makeAir(compact) {
 // exposing group, pose(state) and dispose(), with optional heat emission. Placement,
 // water light and atmospheric particles stay with the scene.
 export class ResidentStage {
-  constructor(compact,{behavior,model}={behavior:emberBehavior(),model:createEmberModel()}) {
+  constructor(compact,{behavior=emberBehavior(Math.random()*2**32),model=createEmberModel()}={}) {
     this.group=new THREE.Group();
     this.behavior=behavior;
     this.model=model;

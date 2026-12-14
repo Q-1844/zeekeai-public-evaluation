@@ -1,7 +1,7 @@
 import * as THREE from "../../../vendor/three/three.module.min.js";
-import { createContactShadow } from "../resident-stage.js?v=2";
-import { createLumenBehavior } from "./behavior.js?v=5";
-import { createLumenModel } from "./model.js?v=1";
+import { createContactShadow } from "../resident-stage.js?v=3";
+import { createLumenBehavior } from "./behavior.js?v=6";
+import { createLumenModel } from "./model.js?v=2";
 import { houseSurface } from "../../home/plan.js?v=1";
 import { cabinSurface } from "../../journey/forest-plan.js?v=1";
 import { makeLanding,shoreline } from "./ground.js?v=2";
@@ -15,7 +15,7 @@ export class LumenStage {
   constructor({region=shoreline,createGround=makeLanding,locate=shorePosition}={}) {
     this.group=new THREE.Group();
     this.model=createLumenModel();
-    this.behavior=createLumenBehavior(region);
+    this.behavior=createLumenBehavior(region,Math.random()*2**32);
     this.ground=createGround(this.model.light);
     this.locate=locate;
     this.clothFloor=region.clothFloor?.bind(region);

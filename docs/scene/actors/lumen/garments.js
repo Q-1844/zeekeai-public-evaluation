@@ -69,7 +69,7 @@ export function cloak(fabric,binding,mantleCloth) {
     return [x, contact?contact(x,floor,z):floor,z];
   }
   return {
-    group,
+    group, drape: cloth,
     pose(t,speed,lag,sit,vertical,clearance) {
       time=t;move=speed;draft=lag;seat=sit;restingY=vertical;contact=clearance;
       shell.paint((u,v)=>cloth(u,v,.010));
@@ -88,15 +88,21 @@ export function scarf(material) {
   const ribbon=surface(6,26,true);
   const mesh=new THREE.Mesh(ribbon.geo,material);
   mesh.frustumCulled=false;
-  return { mesh, pose(time,move,lag,sit) {
+  return { mesh, pose(time,move,lag,sit,drape) {
     ribbon.paint((u,v)=>{
       const w=(u-.5)*(.174-.064*v);
-      const gust=Math.sin(time*2.6-v*6.3)*.098+Math.sin(time*1.3-v*4)*.066;
-      const twist=Math.sin(time*2.5-v*5.9+lag)*v*.77;
+      const loose=v*v;
+      const gust=Math.sin(time*2.6-v*6.3)*.032+Math.sin(time*1.3-v*4)*.020;
+      const arc=.795-.088*v+loose*(gust+lag*.083)+w*.32;
+      const height=.023+v*(.418-.125*move-.047*sit);
+      // Reuse the moving cape surface so the loose end stays outside the mantle.
+      const [x,y,z]=drape(arc,height,.084+loose*(.023+.039*move));
+      const offCollar=THREE.MathUtils.smoothstep(v,0,.28);
+      const twist=w*Math.sin(time*2.5-v*5.9+lag)*loose*.53;
       return [
-        -.252-v*(.28+.09*move)+v*v*(gust+lag*.17)+w*Math.cos(twist),
-        1.712-v*(.53-move*.30-sit*.08)+gust*v*.42+w*Math.sin(twist),
-        -.07-v*(.36+move*.37)+.048*Math.sin(v*6)*v
+        THREE.MathUtils.lerp(-.246,x,offCollar),
+        THREE.MathUtils.lerp(1.751,y+.020+loose*(gust+move*.096)+twist,offCollar),
+        THREE.MathUtils.lerp(-.075+w*.56,z-loose*(.055+move*.24),offCollar)
       ];
     });
   }};

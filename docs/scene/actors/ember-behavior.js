@@ -1,4 +1,4 @@
-import { clamp, TAU } from "../math.js?v=4";
+import { clamp, seeded, TAU } from "../math.js?v=4";
 
 export const EMBER_SHORE = { height: .24, width: 2.58, depth: 1.27 };
 const FOOT_SPACING = .20;
@@ -27,8 +27,9 @@ function idle(position,yaw,type,time,u) {
   const [x,z] = position;
   const rest = type === "rest" ? smooth(clamp(Math.min(u * 4,(1-u)*5),0,1)) : 0;
   const gesture = type === "listen" ? Math.sin(Math.PI * u) ** 4 : 0;
+  const stretch = type === "stretch" ? Math.sin(Math.PI * u) ** 2 : 0;
   return {
-    x,z,yaw,rest,gesture,move:0,bob:0,arms:0,
+    x,z,yaw,rest,gesture,stretch,move:0,bob:0,arms:0,
     state:type,time,
     feet:[stance(x,z,yaw,-1),stance(x,z,yaw,1)]
   };
@@ -78,22 +79,35 @@ function pivot(segment,time,u) {
 
 // Waypoints all fit inside the exposed rock. Turns happen in place with two
 // short steps; longer pauses give the flame time to settle before moving on.
-export function emberBehavior() {
-  const home = [-.52,.30], far = [1.44,-.35], edge = [-1.49,-.51];
-  const front = -.33, towardFar = heading(home,far), across = heading(far,edge), returnHome = heading(edge,home);
-  const segments = [
-    {state:"listen", duration:2.4, position:home, yaw:front},
-    {state:"turn", duration:1.38, position:home, yaw:front, next:towardFar},
-    {state:"walk", duration:3.15, position:home, target:far, yaw:towardFar, steps:6},
-    {state:"turn", duration:1.55, position:far, yaw:towardFar, next:.34},
-    {state:"rest", duration:7.4, position:far, yaw:.34},
-    {state:"turn", duration:1.43, position:far, yaw:.34, next:across},
-    {state:"walk", duration:4.26, position:far, target:edge, yaw:across, steps:8},
-    {state:"turn", duration:1.42, position:edge, yaw:across, next:returnHome},
-    {state:"watch", duration:3.3, position:edge, yaw:returnHome},
-    {state:"walk", duration:2.44, position:edge, target:home, yaw:returnHome, steps:5},
-    {state:"turn", duration:1.24, position:home, yaw:returnHome, next:front}
-  ];
+export function emberBehavior(seed=15531) {
+  const random=seeded(seed);
+  const home=[-.52,.30],far=[1.44,-.35],edge=[-1.49,-.51],front=-.33;
+  let position=home,yaw=front;
+  const segments=[];
+  const add=(state,duration,values={})=>segments.push({state,duration,position,yaw,...values});
+  function face(next) {
+    const angle=Math.abs(turnAngle(yaw,next));
+    if(angle>.01)add("turn",1.18+angle*.19,{next});
+    yaw=next;
+  }
+  function go(target) {
+    face(heading(position,target));
+    const steps=Math.ceil(Math.hypot(target[0]-position[0],target[1]-position[1])/.43)+1;
+    add("walk",steps*(.49+random()*.12),{target,steps});
+    position=target;
+  }
+  const first=random()<.5?[far,edge]:[edge,far];
+  for(const [index,tour] of [first,[...first].reverse(),[random()<.5?edge:far]].entries()){
+    add(index===1?"stretch":"listen",2.7+random()*2.4);
+    for(const target of tour){
+      go(target);
+      face(target===far?.34:-.48);
+      if(target===far)add("rest",6.1+random()*4.9);
+      else add("watch",3.4+random()*3.1);
+    }
+    go(home);
+    face(front);
+  }
   const duration = segments.reduce((sum,item)=>sum+item.duration,0);
   return {
     duration,

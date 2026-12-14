@@ -1,6 +1,6 @@
 import * as THREE from "../../vendor/three/three.module.min.js";
 import { createFireVolume } from "../campfire.js?v=10";
-import { blink, breath } from "./ember-behavior.js?v=1";
+import { blink, breath } from "./ember-behavior.js?v=2";
 
 // Night on a drowned basalt shelf. Ember's charcoal shell catches light
 // from its own amber crown. Ankles end in flat soles above the shelf; hips
@@ -160,20 +160,21 @@ export function createEmberModel() {
   const hip=new THREE.Vector3(), ankle=new THREE.Vector3(), joint=new THREE.Vector3();
   const axis=new THREE.Vector3(), flex=new THREE.Vector3(), along=new THREE.Vector3();
   function pose(state) {
-    const {x,z,yaw,feet,move,bob,rest,gesture,arms:armSwing,time}=state;
+    const {x,z,yaw,feet,move,bob,rest,gesture,stretch=0,arms:armSwing,time}=state;
     const breathing=breath(time);
-    const sink=-rest*.245 + bob + breathing*.018;
+    const sink=-rest*.245 + bob + breathing*.018 + stretch*.045;
     const sy=Math.sin(yaw), cy=Math.cos(yaw);
     body.position.set(x,sink,z);
     body.rotation.y=yaw;
     chest.scale.y=.44*(1 + breathing*.018);
-    head.rotation.set(.05 + rest*.21 + move*.115 - gesture*.20,
+    head.rotation.set(.05 + rest*.21 + move*.115 - gesture*.20 - stretch*.23,
       Math.sin(time*.87)*.06*(1-move) - gesture*.22,
       .028*breathing + gesture*.10);
     for (const lid of eyes) lid.scale.y = blink(time) * (1-rest*.64);
     for (const {shoulder,elbow,sign} of arms){
-      shoulder.rotation.set(armSwing*sign - rest*.58 - (sign === -1 ? gesture*1.14 : 0),0,sign*(.18 + move*.11 + rest*.15));
-      elbow.rotation.x = -.24 - rest*.45 - (sign === -1 ? gesture*.67 : 0);
+      shoulder.rotation.set(armSwing*sign - rest*.58 - (sign === -1 ? gesture*1.14 : 0) - stretch*.46,
+        0,sign*(.18 + move*.11 + rest*.15 + stretch*.96));
+      elbow.rotation.x = -.24 - rest*.45 - (sign === -1 ? gesture*.67 : 0) + stretch*.15;
     }
     for (const [i,leg] of legs.entries()) {
       const f=feet[i];
@@ -194,7 +195,7 @@ export function createEmberModel() {
       leg.foot.position.set(f.x,f.y,f.z);
       leg.foot.rotation.y=f.yaw;
     }
-    fire.mesh.scale.y = .434 + .041*breathing + .052*move - .074*rest;
+    fire.mesh.scale.y = .434 + .041*breathing + .052*move - .074*rest + .037*stretch;
     fire.mesh.position.x = .011*Math.sin(time*4.4) - armSwing*.063;
     fire.update(time,.89+gesture*.17+move*.09);
     heatAnchor.set(0,.46,-.025);

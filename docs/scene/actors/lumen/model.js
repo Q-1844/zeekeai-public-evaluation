@@ -1,6 +1,6 @@
 import * as THREE from "../../../vendor/three/three.module.min.js";
 import { loft,surface,pigment,sleeve } from "./atelier.js?v=1";
-import { cloak,hood,scarf } from "./garments.js?v=1";
+import { cloak,hood,scarf } from "./garments.js?v=2";
 import { makeLantern,wire } from "./lantern.js?v=1";
 
 // Legs and arms are independent two-link chains with different bend planes.
@@ -141,7 +141,7 @@ export function createLumenModel() {
       return y+Math.max(0,(clothFloor(px,pz)+.035-py)/m[5]);
     });
     wrap.pose(time,velocity,lag,sit,-drop+bounce,overGround);
-    silk.pose(time,velocity,lag,sit);
+    silk.pose(time,velocity,lag,sit,wrap.drape);
     for(const [i,leg] of legs.entries()){
       const f=feet[i],side=leg.side;
       a.set(chest.position.x+side*.174*cy,chest.position.y+.906,chest.position.z-side*.174*sy);
@@ -156,7 +156,7 @@ export function createLumenModel() {
       const open=side<0?(s.open??0):0;
       a.set(side*.287,1.563,.081);
       if(side<0)b.set(-.487+(s.handX??0),.972+(s.handY??0),.248+(s.handZ??0)-swingStep(time)*velocity*.056);
-      else b.set(.479,.994+(s.lanY??0),.303+(s.lanZ??0));
+      else b.set(.479+(s.lanX??0),.994+(s.lanY??0),.303+(s.lanZ??0));
       pole.set(side*.38,-.62,-.33);
       hinge(a,b,pole,.335,.338,joint,axis,flex);
       skin.pose(a,joint,b,fore);
