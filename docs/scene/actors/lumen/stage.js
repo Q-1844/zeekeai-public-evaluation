@@ -2,7 +2,7 @@ import * as THREE from "../../../vendor/three/three.module.min.js";
 import { createContactShadow } from "../resident-stage.js?v=4";
 import { ActionDirector } from "../action-director.js?v=1";
 import { lumenIntentions } from "./intentions.js?v=1";
-import { createLumenBehavior } from "./behavior.js?v=7";
+import { createLumenBehavior } from "./behavior.js?v=8";
 import { createLumenModel } from "./model.js?v=3";
 import { houseSurface } from "../../home/plan.js?v=1";
 import { cabinSurface } from "../../journey/forest-plan.js?v=1";

@@ -1,4 +1,4 @@
-import { actions, poseLayers } from "./actions/index.js?v=6";
+import { actions, poseLayers } from "./actions/index.js?v=7";
 import { angle, repose } from "./actions/feet.js?v=1";
 import { seeded } from "../../math.js?v=4";
 
@@ -74,6 +74,7 @@ export function createLumenBehavior(region, seed=7269) {
     traverse(path);
     level=cabin.floor;
     arrive(threshold);
+    pause("cabin-entry",["check-lantern","listen","slow-breath"]);
     arrive(bottom);
     climb(cabinTreads,Math.PI/2,top,loft);
     arrive(loftTurn);
@@ -93,6 +94,7 @@ export function createLumenBehavior(region, seed=7269) {
     traverse([at,...porch]);
     level=house.floor;
     arrive(foyer);
+    pause("home-entry",["check-lantern","listen","slow-breath"]);
     arrive(stairBottom);
     climb(treads,Math.PI/2,stairTop,upstairs);
     arrive(upstairsAisle);

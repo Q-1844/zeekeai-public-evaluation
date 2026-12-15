@@ -292,6 +292,22 @@ const cottage=createLakesideHouse();
 cottage.update(0,0,true,null,true,true);
 cottage.group.updateMatrixWorld(true);
 const residentRoute=createLumenBehavior({...expandShoreline(shoreline),hasHouse:true});
+const firstWalk=residentRoute.route.find(phase=>phase.id==="walk");
+const submittedAt=firstWalk.start+firstWalk.duration*.5;
+const onTheWay=new ActionDirector(lumenIntentions,()=>0);
+assert(onTheWay.request({mood:"curious"},submittedAt).ok);
+let playedAtHome=false;
+for(let t=submittedAt+.09;t<submittedAt+45;t+=.09){
+  const pose=residentRoute.sample(t,{director:onTheWay});
+  if(onTheWay.status().status==="playing"){
+    assert.equal(pose.room,"home");
+    assert.equal(pose.velocity,0);
+    playedAtHome=true;
+  }
+  if(onTheWay.status().status==="completed")break;
+}
+assert(playedAtHome && onTheWay.status().status==="completed",
+  "a request made on the boardwalk can complete at the doorway pause");
 const ascent=residentRoute.route.find(phase=>phase.id==="stairs" && phase.points[0][2]===house.floor);
 const descent=residentRoute.route.find(phase=>phase.id==="stairs" && phase.points[0][2]===upstairs);
 assert(ascent && descent && descent.start>ascent.start);

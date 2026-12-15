@@ -7,7 +7,7 @@ export default {
     const lift = envelope(u, .27, .32);
     const search = (ease((u - .24) / .34) - .42) * lift;
     return {
-      lanX: .028 * lift + .15 * search, lanY: .49 * lift, lanZ: .30 * lift,
+      lanX: .11 * lift + .16 * search, lanY: .55 * lift, lanZ: .25 * lift,
       swing: -.18 * search, headY: (.30 * lift + .36 * search),
       headX: -.075 * lift, headZ: -.11 * lift, lean: .091 * lift
     };

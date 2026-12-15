@@ -1,4 +1,4 @@
-import { actions } from "./actions/index.js?v=6";
+import { actions } from "./actions/index.js?v=7";
 
 export const lumenIntentions = new Map([
   ["survey", "巡视四周", ["curious"]],

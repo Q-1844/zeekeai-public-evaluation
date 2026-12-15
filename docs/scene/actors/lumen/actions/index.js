@@ -12,7 +12,7 @@ import braceWind from "./brace-wind.js?v=1";
 import listen from "./listen.js?v=1";
 
 import shakeRain from "./shake-rain.js?v=1";
-import raiseLantern from "./raise-lantern.js?v=1";
+import raiseLantern from "./raise-lantern.js?v=2";
 import warmGlove from "./warm-glove.js?v=1";
 import slowBreath from "./slow-breath.js?v=1";
 import studySky from "./study-sky.js?v=1";
