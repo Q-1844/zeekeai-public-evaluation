@@ -1,5 +1,7 @@
 import { clamp, seeded, TAU } from "../math.js?v=4";
 
+import { emberActions } from "./ember-actions.js?v=1";
+
 export const EMBER_SHORE = { height: .24, width: 2.58, depth: 1.27 };
 const FOOT_SPACING = .20;
 const smooth = t => t * t * (3 - 2 * t);
@@ -26,10 +28,9 @@ function stepBetween(a,b,t,lift) {
 function idle(position,yaw,type,time,u) {
   const [x,z] = position;
   const rest = type === "rest" ? smooth(clamp(Math.min(u * 4,(1-u)*5),0,1)) : 0;
-  const gesture = type === "listen" ? Math.sin(Math.PI * u) ** 4 : 0;
-  const stretch = type === "stretch" ? Math.sin(Math.PI * u) ** 2 : 0;
+  const gesture = emberActions.get(type)?.sample(u);
   return {
-    x,z,yaw,rest,gesture,stretch,move:0,bob:0,arms:0,
+    x,z,yaw,rest,gesture:0,move:0,bob:0,arms:0,...gesture,
     state:type,time,
     feet:[stance(x,z,yaw,-1),stance(x,z,yaw,1)]
   };
@@ -97,27 +98,41 @@ export function emberBehavior(seed=15531) {
     position=target;
   }
   const first=random()<.5?[far,edge]:[edge,far];
+  const homeGestures = random()<.5 ? ["shake-sparks","stretch","listen"] : ["listen","shake-sparks","stretch"];
+  const edgeGestures = random()<.5 ? ["peer-water","watch"] : ["watch","peer-water"];
+  let edgeVisits=0;
   for(const [index,tour] of [first,[...first].reverse(),[random()<.5?edge:far]].entries()){
-    add(index===1?"stretch":"listen",2.7+random()*2.4);
+    const gesture=homeGestures[index];
+    add(gesture,emberActions.get(gesture).duration*(.92+random()*.23));
     for(const target of tour){
       go(target);
       face(target===far?.34:-.48);
-      if(target===far)add("rest",6.1+random()*4.9);
-      else add("watch",3.4+random()*3.1);
+      if(target===far) {
+        add("rest",6.1+random()*4.9);
+        if(index===0 || random()<.35)add("huddle",4.3+random()*.8);
+      }else add(edgeGestures[edgeVisits++%edgeGestures.length],4.4+random()*1.8);
     }
     go(home);
     face(front);
   }
   const duration = segments.reduce((sum,item)=>sum+item.duration,0);
+  const context={site:"rain",capabilities:new Set(),standing:true};
   return {
     duration,
-    sample(time) {
-      let cursor = ((time % duration) + duration) % duration;
+    sample(time,director) {
+      const remainder = time % duration;
+      let cursor = remainder<0 ? remainder+duration : remainder;
       for (const segment of segments) {
         if (cursor < segment.duration) {
           const u = cursor / segment.duration;
+          const standing = segment.state !== "walk" && segment.state !== "turn" && segment.state !== "rest";
+          const override = director?.select(time,{elapsed:cursor,duration:segment.duration},{...context,standing});
           if (segment.state === "walk") return walk(segment,time,u);
           if (segment.state === "turn") return pivot(segment,time,u);
+          if (override) {
+            const state = override.elapsed < override.duration ? override.id : "idle";
+            return idle(segment.position,segment.yaw,state,time,override.elapsed / override.duration);
+          }
           return idle(segment.position,segment.yaw,segment.state,time,u);
         }
         cursor -= segment.duration;

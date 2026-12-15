@@ -8,7 +8,7 @@
 
 进入「沉浸观雨」，在「镜头」选择「旅人侧视漫游」，可以隔着玻璃跟随旅人横向走过五片相连的岸地。侧视机位沿湖岸平行移动，也可切回旅人近景、湖畔全景或余烬镜头。隐藏正在跟拍的角色会回到全景。暂停动画时仍可切换机位查看静帧。
 
-旅人沿雨幕湖岸、星夜营地、黄昏船湾、风过灰岬和雾杉谷散步。停留和步频会有变化，有时会在回程再停一次。营地可以抬灯护火，灰岬可以迎风拢住斗篷，到林屋前可以驻足听风。余烬也会换方向绕过石滩，偶尔伸展。岸路、天空及湖面延续成同一片空间。天气由湖岸上的连续坐标决定，进入雨区时雨丝、水纹和窗面水珠会逐渐增多。原有「环境」预设继续控制雨幕湖岸。
+旅人沿雨幕湖岸、星夜营地、黄昏船湾、风过灰岬和雾杉谷散步。停留和步频会有变化，有时会在回程再停一次。营地可以抬灯护火，灰岬可以迎风拢住斗篷，到林屋前可以举灯探雾。旅人也会甩去手套上的雨、借提灯暖暖手、慢慢呼吸，或看向天空。岸边能看到余烬时，旅人偶尔会抬手朝它点头。余烬则会探头看倒影、拢手或抖落几颗火星。岸路、天空及湖面延续成同一片空间。天气由湖岸上的连续坐标决定，进入雨区时雨丝、水纹和窗面水珠会逐渐增多。原有「环境」预设继续控制雨幕湖岸。
 
 雨幕湖岸另一侧的木栈道通往旅人的双层家屋。旅人会进门、逐级上楼，在长凳歇一会再出门。跟随旅人时，临湖立面和楼梯前方的楼板会淡出，便于观察两层室内。「小屋外景」和「小屋室内」也可直接选看。屋外只有疏雨，屋顶遮住落入室内的雨丝。沿岸步频放慢约两成，入屋和上下楼各有独立节奏。
 
@@ -38,6 +38,7 @@
 | `actors/ember-behavior.js` | 可独立取样的步态、转向、停留和观察行为 |
 | `actors/ember-model.js` | 角色外观、落脚位置求解、姿态和体积火焰 |
 | `actors/inhabitants.js` | 场景居民的登记、可见性、更新和生命周期 |
+| `actors/action-director.js` / `resident-api.js` | 本地动作请求、适用条件、播放状态与浏览器模块接口 |
 | `actors/resident-stage.js` | 余烬所在的石滩、接触阴影、水面暖光、火星和薄蒸汽 |
 | `actors/lumen/stage.js` | 旅人的落脚区域、接触阴影和邻居感知 |
 | `actors/lumen/shore-walk.js` / `shore-route.js` | 岸路地形、巡游路径与按弧长取样的落脚点 |
@@ -67,6 +68,30 @@
 两个居民各自用种子生成巡游路线和停留节奏，逐帧取样可重现，停留动作会避免在同一处连续重复。调试时可直接给 `createLumenBehavior(region, seed)` 和 `emberBehavior(seed)` 传入种子。动作抽选借鉴了 [Unreal Engine 的 Random Player](https://dev.epicgames.com/documentation/en-us/unreal-engine/python-api/class/AnimNode_RandomPlayer?application_version=5.6)。
 
 斗篷领口固定，双层布面用受限的程序形变表现惯性、褶皱和风。围巾沿斗篷外侧取样，下摆有地面与石座高度约束，提灯和伸手从前襟的开口活动。这套形变围绕当前动作设计，适合 WebGL2 与静态站点。之后增加大范围肢体动作，可为对应布面新增约束或更换布料求解器。
+
+## 从同页面代码调用动作
+
+现有自主巡游会自动选择动作。未来的 Agent 可通过同页面 ES 模块读取状态、按动作名或情绪提交一次请求。当前没有 HTTP 服务，也没有接入模型。
+
+```js
+const {residentActions, residentMoods} = await import("./scene/actors/resident-api.js");
+const state = residentActions.getState("lumen");
+const catalog = residentActions.listActions("lumen");
+const request = residentActions.request("lumen", {mood: "curious"});
+// 也可以提交 {action: "raise-lantern"}，或查询 "ember"。
+if (request.ok) console.log(request.requestId);
+```
+
+| 接口 | 返回 |
+| --- | --- |
+| `listActions(id)` | 动作 ID、中文名称、参考时长、情绪标签、适用地点和前置条件 |
+| `getState(id)` | 可见模式、播放状态、世界位置、当前动作、所在区域、雨量和最近一次请求的状态 |
+| `request(id, {action})` 或 `request(id, {mood})` | 接收后返回请求 ID 和 `queued`。拒绝时返回原因 |
+| `cancel(id, requestId)` | 取消尚未播放的请求，返回是否取消成功 |
+
+请求会等到下一个适合的站立停留，再用该停留剩余的时间完成预备动作和收势。转身、走路、上下楼和坐姿继续由巡游和落脚算法负责。每位居民至多同时处理一个请求。播放状态会变为 `playing` 和 `completed`，等待超过 45 秒模拟时间会变为 `expired`。隐藏角色会取消未完成请求，暂停时计时随世界停住。WebGL2 不可用时，接口会返回未连接状态。
+
+情绪标签用于当次动作选择。已支持平静（`calm`）、好奇（`curious`）、疲倦（`weary`）、警觉（`wary`）、活泼（`playful`）和友好（`friendly`）。支持范围以对应居民的目录为准。动作只会在符合地点和条件时入场，例如接雨需要实际下雨，向余烬招呼需要它在附近。姿态过渡参考 [Godot AnimationTree 的 OneShot](https://docs.godotengine.org/en/stable/tutorials/animation/animation_tree.html#oneshot)，地点约束参考 [Unreal Engine Smart Objects](https://dev.epicgames.com/documentation/en-us/unreal-engine/smart-objects-in-unreal-engine---overview)。
 
 ## 本地运行
 

@@ -1,4 +1,4 @@
-import { actions, poseLayers } from "./actions/index.js?v=5";
+import { actions, poseLayers } from "./actions/index.js?v=6";
 import { angle, repose } from "./actions/feet.js?v=1";
 import { seeded } from "../../math.js?v=4";
 
@@ -11,7 +11,12 @@ import { bottom, cabin, cabinTreads, forestPorch, insideCabin, loft,
 
 const arrival = (a,b) => Math.atan2(b[0]-a[0],b[1]-a[1]);
 const props = ["free-hand","lantern"];
-const coastalGestures = {camp:"shelter-lantern",dusk:"listen",wind:"brace-wind",forest:"listen"};
+const coastalGestures = {
+  camp: ["shelter-lantern", "warm-glove", "raise-lantern"],
+  dusk: ["listen", "study-sky", "slow-breath"],
+  wind: ["brace-wind", "study-sky"],
+  forest: ["listen", "raise-lantern"]
+};
 
 
 // Destinations and footing are owned by the scene. The same actor can be
@@ -31,11 +36,11 @@ export function createLumenBehavior(region, seed=7269) {
     route.push({id,duration,start:elapsed,at,yaw,level,...more});
     elapsed+=duration;
   }
-  function pause(place,options) {
+  function pause(place,options,site) {
     const fresh=options.filter(id=>id!==lastAt.get(place));
     const id=pick(fresh.length?fresh:options);
     lastAt.set(place,id);
-    add(id,actions.get(id).duration*(.91+random()*.25));
+    add(id,actions.get(id).duration*(.91+random()*.25),{site});
   }
   function turn(toYaw) {
     if(Math.abs(angle(yaw,toYaw))>.01)add("turn",1.15+Math.abs(angle(yaw,toYaw))*.30,{toYaw});
@@ -75,6 +80,7 @@ export function createLumenBehavior(region, seed=7269) {
     arrive(readingSeat);
     turn(-Math.PI/2);
     add("rest",8.8+random()*2.9,{seatHeight:.42});
+    pause("cabin-loft",["warm-glove","slow-breath"]);
     arrive(loftTurn);
     arrive(top);
     climb([...cabinTreads].reverse(),-Math.PI/2,bottom,cabin.floor);
@@ -93,6 +99,7 @@ export function createLumenBehavior(region, seed=7269) {
     arrive(upstairsSeat);
     turn(-Math.PI/2);
     add("rest",8.4+random()*3.3,{seatHeight:.42});
+    pause("home-window",["slow-breath","warm-glove"]);
     arrive(upstairsAisle);
     arrive(stairTop);
     climb([...treads].reverse(),-Math.PI/2,stairBottom,house.floor);
@@ -103,8 +110,7 @@ export function createLumenBehavior(region, seed=7269) {
   }
   function pauseAtChapter(chapter) {
     turn(chapter.turn);
-    const variation=coastalGestures[chapter.id];
-    pause(chapter.id,variation?[chapter.action,variation]:[chapter.action]);
+    pause(chapter.id,[chapter.action,...(coastalGestures[chapter.id]??[])],chapter.id);
   }
   function explore() {
     const path = [at, ...region.trail];
@@ -125,9 +131,9 @@ export function createLumenBehavior(region, seed=7269) {
   }
   function visit(goal) {
     if(goal==="lookout"){
-      arrive(lookout);turn(.49);pause("lookout",["check-lantern","survey","listen"]);
+      arrive(lookout);turn(.49);pause("lookout",["check-lantern","survey","listen","greet-ember"]);
     }else if(goal==="rain"){
-      arrive(rain);turn(-.20);add("rain-touch",5.4+random()*1.2);
+      arrive(rain);turn(-.20);pause("rain",["rain-touch","shake-rain"]);
     }else{
       arrive(seat);turn(.18);add("rest",8.6+random()*3.6);
     }
@@ -136,7 +142,7 @@ export function createLumenBehavior(region, seed=7269) {
   const endWith=startWith==="seat"?"lookout":"seat";
   for(const [i,journey] of [["rain",startWith,endWith],[endWith,"rain",startWith]].entries()){
     if(i===0)add("survey",3.2+random()*1.4);
-    else pause("home",["survey","listen"]);
+    else pause("home",["survey","listen","slow-breath"]);
     if(region.hasHouse)visitHome();
     for (const goal of journey) {
       visit(goal);
@@ -147,34 +153,46 @@ export function createLumenBehavior(region, seed=7269) {
 
   return {
     duration:elapsed,route,
-    sample(time,{rain:rainStrength=1,neighbor=null}={}) {
+    sample(time,{rain:rainStrength=1,neighbor=null,director=null}={}) {
       const remainder=time%elapsed;
       const now=remainder<0?remainder+elapsed:remainder;
       const motion=route.find(item=>now<item.start+item.duration)??route[0];
       const t=now-motion.start;
-      const u=t/motion.duration;
-      const local=actions.get(motion.id).channel==="locomotion"
-        ? actions.get(motion.id).sample({motion,u})
-        : repose(motion.at,motion.yaw);
+      const clip=actions.get(motion.id);
+      const walking=clip.channel==="locomotion";
+      const local=walking ? clip.sample({motion,u:t/motion.duration}) : repose(motion.at,motion.yaw);
       const room=region.hasHouse && insideHouse(local.x,local.z) ? "home"
         : region.chapters && insideCabin(local.x,local.z) ? "cabin" : null;
+      const site=room??motion.site??region.stationAt?.(local.x).id??"rain";
       const wet=room?0:rainStrength*(region.rainAt?.(local.x)??1);
-      const action=motion.id==="rain-touch"&&wet<=.08?"survey":motion.id;
       const capabilities=new Set([...props,"footing"]);
       if(wet>.08)capabilities.add("rain");
       if(motion.at===seat || motion.seatHeight!==undefined)capabilities.add("seat");
       if(motion.id==="rest")local.seatHeight=motion.seatHeight??region.seatHeight;
-      const closeNeighbor=neighbor && Math.hypot(neighbor[0]-local.x,neighbor[1]-local.z)<14;
-      const gaze=closeNeighbor ? Math.max(-.47,Math.min(.47,angle(local.yaw,arrival([local.x,local.z],neighbor)))):.39;
-      const layers=[{id:"idle",t:time},{id:"carry",t:time},
-        {id:action,t,duration:motion.duration,target:gaze}];
+      const closeNeighbor=!room && neighbor && Math.hypot(neighbor[0]-local.x,neighbor[1]-local.z)<14;
+      if(closeNeighbor)capabilities.add("ember-nearby");
+      const gaze=closeNeighbor ? Math.max(-.55,Math.min(.55,angle(local.yaw,arrival([local.x,local.z],neighbor)))):.39;
+      const progress={elapsed:t,duration:motion.duration};
+      const override=director?.select(time,progress,{site,capabilities,standing:!walking&&motion.id!=="rest"});
+      let action=motion.id;
+      const layers=[{id:"idle",t:time},{id:"carry",t:time}];
+      if(override) {
+        action=override.elapsed<override.duration ? override.id : "idle";
+        // A started gesture returns to neutral even when rain or visibility
+        // changes during playback. Context is checked at the pause boundary.
+        for(const key of actions.get(override.id).requires??[])capabilities.add(key);
+        if(action!=="idle")layers.push({id:action,t:override.elapsed,duration:override.duration,target:gaze});
+      }else{
+        if(clip.requires?.some(key=>!capabilities.has(key)))action="survey";
+        if(action!=="idle")layers.push({id:action,t,duration:motion.duration,target:gaze});
+      }
       if(motion.id==="walk")layers.push({id:"survey",t,duration:motion.duration,target:gaze*.66});
       const onStairs=motion.id==="stairs";
       const level=motion.level;
       return {
         ...local,...poseLayers(layers,{time,move:local.velocity,turn:local.turn},capabilities),
         y:local.y??level??region.ground(local.x,local.z),
-        time,state:action,progress:{elapsed:t,duration:motion.duration},wet,level,inside:room!==null,room,
+        time,state:action,progress,wet,level,inside:room!==null,room,site,
         feet:onStairs ? local.feet
           : local.feet.map(foot=>({...foot,y:foot.y+(level??region.ground(foot.x,foot.z))}))
       };

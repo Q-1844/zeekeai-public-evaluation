@@ -1,7 +1,9 @@
 import * as THREE from "../../../vendor/three/three.module.min.js";
-import { createContactShadow } from "../resident-stage.js?v=3";
-import { createLumenBehavior } from "./behavior.js?v=6";
-import { createLumenModel } from "./model.js?v=2";
+import { createContactShadow } from "../resident-stage.js?v=4";
+import { ActionDirector } from "../action-director.js?v=1";
+import { lumenIntentions } from "./intentions.js?v=1";
+import { createLumenBehavior } from "./behavior.js?v=7";
+import { createLumenModel } from "./model.js?v=3";
 import { houseSurface } from "../../home/plan.js?v=1";
 import { cabinSurface } from "../../journey/forest-plan.js?v=1";
 import { makeLanding,shoreline } from "./ground.js?v=2";
@@ -25,6 +27,7 @@ export class LumenStage {
     this.group.add(this.ground.group,this.resident);
     this.mode="hidden";
     this.clock=0;
+    this.director=new ActionDirector(lumenIntentions);
     this.resident.visible=false;
   }
 
@@ -37,6 +40,7 @@ export class LumenStage {
     this.mode=mode;
     this.resident.visible=mode!=="hidden";
     if(mode==="hidden"){
+      this.director.hide();
       this.model.light.set(100,100,100);
       this.positioned=false;
     }
@@ -50,7 +54,7 @@ export class LumenStage {
     this.positioned=true;
     const other=nearby.get("ember");
     const neighbor=other&&[other.x-this.group.position.x,other.z-this.group.position.z];
-    const state=this.behavior.sample(this.clock,{rain,neighbor});
+    const state=this.behavior.sample(this.clock,{rain,neighbor,director:this.director});
     this.state=state;
     const surface=state.room==="cabin" ? cabinSurface : houseSurface;
     const support = state.inside ? (x,z)=>surface(state,x,z) : this.clothFloor;
@@ -71,8 +75,8 @@ export class LumenStage {
 
   observe() {
     if(!this.state)return null;
-    const {x,y,z,yaw,state,inside,room}=this.state;
-    return {id:"lumen",x:x+this.group.position.x,y:y+this.group.position.y,z:z+this.group.position.z,yaw,state,inside,room};
+    const {x,y,z,yaw,state,inside,room,site,wet}=this.state;
+    return {id:"lumen",x:x+this.group.position.x,y:y+this.group.position.y,z:z+this.group.position.z,yaw,state,inside,room,site,wet};
   }
 
   dispose(){

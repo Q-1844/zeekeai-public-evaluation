@@ -11,8 +11,16 @@ import shelterLantern from "./shelter-lantern.js?v=1";
 import braceWind from "./brace-wind.js?v=1";
 import listen from "./listen.js?v=1";
 
+import shakeRain from "./shake-rain.js?v=1";
+import raiseLantern from "./raise-lantern.js?v=1";
+import warmGlove from "./warm-glove.js?v=1";
+import slowBreath from "./slow-breath.js?v=1";
+import studySky from "./study-sky.js?v=1";
+import greetEmber from "./greet-ember.js?v=1";
+
 export const actions=new Map([
-  idle,walk,stairs,turn,survey,watchWater,rest,touch,carry,lantern,shelterLantern,braceWind,listen
+  idle,walk,stairs,turn,survey,watchWater,rest,touch,carry,lantern,shelterLantern,braceWind,listen,
+  shakeRain,raiseLantern,warmGlove,slowBreath,studySky,greetEmber
 ].map(clip=>[clip.id,clip]));
 
 export function poseLayers(requests,state,capabilities) {

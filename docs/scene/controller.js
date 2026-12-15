@@ -3,6 +3,7 @@ import { createAtmosphereAudio } from "./audio.js?v=7";
 import { EnvironmentBlend, environmentKey } from "./environment.js?v=1";
 import { clamp } from "./math.js?v=4";
 import { DEFAULT_TUNING, RAIN_PRESETS, rainTuning, residentMode } from "./rain-tuning.js?v=1";
+import { connectResidentActions } from "./actors/resident-api.js";
 import { LightTransition, projectionSettings } from "./projection-mask.js?v=11";
 
 const $=id=>document.getElementById(id);
@@ -27,7 +28,7 @@ const MODELS=new Map([["gemini-4-argon","Gemini"],["glm-5.3","GLM"],["kimi-k3.1-
 async function init(){
   if(!root||!fallbackCanvas)return;
   const compact=innerWidth<820||matchMedia("(pointer:coarse)").matches;
-  const fallback=new FallbackWorld(fallbackCanvas,compact);let world=fallback,webgl=null;
+  const fallback=new FallbackWorld(fallbackCanvas,compact);let world=fallback,webgl=null,disconnectResidents;
   const audio=createAtmosphereAudio();
   let tuning=rainTuning();
   try{tuning=rainTuning(JSON.parse(read("zeeke.rain.tuning")));}catch{}
@@ -175,6 +176,7 @@ async function init(){
     catch(err){if(world===webgl){console.warn("3D atmosphere unavailable; using the local compatibility renderer.");useFallback();}else{console.warn("Rain compatibility renderer unavailable.");motion=false;renderMotion();}}
   }
   function useFallback(){
+    disconnectResidents?.();
     if(webgl){try{webgl.dispose();}catch{}webgl=null;}
     world=fallback;audio.setShore(null);fallbackCanvas.hidden=false;setBackend("compatibility");
     applyIntensity(world);world.setProjection(projection);world.setTuning(tuning);const {w,h}=dimensions();world.resize(w,h);paint(true);
@@ -319,6 +321,7 @@ async function init(){
 
   window.addEventListener("pagehide",event=>{
     if(event.persisted){if(frame)cancelAnimationFrame(frame);frame=0;void audio.setVisible(false);return;}
+    disconnectResidents?.();
     disposed=true;if(frame)cancelAnimationFrame(frame);if(layoutFrame)cancelAnimationFrame(layoutFrame);observer.disconnect();resizeObserver.disconnect();panelObserver.disconnect();dialogObserver.disconnect();void audio.setEnabled(false);try{webgl?.dispose();}catch{}
   });
   window.addEventListener("pageshow",event=>{if(event.persisted){void audio.setVisible(!document.hidden);resize();reconcile();}});
@@ -326,7 +329,7 @@ async function init(){
   // Keep the initial UI responsive and the fallback visible until the actual
   // GPU renderer has rendered a frame successfully.
   try{
-    const {WebGLWorld}=await import("./webgl-world.js?v=20");
+    const {WebGLWorld}=await import("./webgl-world.js?v=21");
     if(disposed)return;
     webgl=new WebGLWorld(root,compact,()=>{if(!disposed)useFallback();},()=>{
       if(!disposed && !shouldDraw() && world===webgl)paint(true);
@@ -334,7 +337,7 @@ async function init(){
     const {w,h}=dimensions();webgl.resize(w,h);applyIntensity(webgl);webgl.setProjection(projection);webgl.setTuning(tuning);
     for(const control of residentControls)webgl.setResident(control.dataset.resident,control.value);
     if(effects)webgl.render(time,.033,true,light.sample(performance.now()),atmosphere.sample(performance.now()));
-    world=webgl;fallbackCanvas.hidden=true;setBackend("webgl");
+    world=webgl;disconnectResidents=connectResidentActions(webgl.inhabitants,shouldDraw);fallbackCanvas.hidden=true;setBackend("webgl");
   }catch(err){console.warn("3D atmosphere could not start; using the local compatibility renderer.",err);useFallback();}
 }
 

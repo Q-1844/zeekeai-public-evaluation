@@ -1,7 +1,10 @@
 import * as THREE from "../../vendor/three/three.module.min.js";
 import { seeded, TAU } from "../math.js?v=4";
-import { EMBER_SHORE, emberBehavior } from "./ember-behavior.js?v=2";
-import { createEmberModel } from "./ember-model.js?v=2";
+import { EMBER_SHORE, emberBehavior } from "./ember-behavior.js?v=3";
+import { createEmberModel } from "./ember-model.js?v=3";
+
+import { ActionDirector } from "./action-director.js?v=1";
+import { emberActions } from "./ember-actions.js?v=1";
 
 function shoreGeometry() {
   const random=seeded(8033);
@@ -157,6 +160,7 @@ export class ResidentStage {
     this.group.add(this.shelf.mesh,model.group,this.shadow.mesh);
     if(this.air)this.group.add(this.air.mesh);
     this.clock=0;
+    this.director=new ActionDirector(emberActions);
     this.mode="hidden";
     this.group.visible=false;
   }
@@ -170,13 +174,15 @@ export class ResidentStage {
   setMode(value){
     this.mode=value;
     this.group.visible=value!=="hidden";
+    if(value==="hidden")this.director.hide();
   }
 
   update(delta,ratio,rain,water){
     water.uEmberHeat.value=0;
     if(!this.group.visible)return;
     if(this.mode==="live")this.clock+=delta;
-    const state=this.behavior.sample(this.clock);
+    const state=this.behavior.sample(this.clock,this.director);
+    this.wet=rain;
     this.model.pose(state);
     this.state=state;
     const {x,z}=state;
@@ -194,7 +200,7 @@ export class ResidentStage {
     values.uCrown.value.copy(this.model.heatAnchor);
     values.uSteam.value.set(x+this.group.position.x+.18,height+.02,z+this.group.position.z-.24);
     values.uWet.value=rain;
-    values.uPulse.value=state.gesture;
+    values.uPulse.value=Math.max(state.gesture,state.sparks??0);
     water.uEmberPoint.value.set(x+this.group.position.x,z+this.group.position.z);
     water.uEmberHeat.value=pulse;
   }
@@ -202,7 +208,7 @@ export class ResidentStage {
   observe(){
     if(!this.state)return null;
     const {x,z,yaw,state}=this.state;
-    return {id:"ember",x:x+this.group.position.x,y:EMBER_SHORE.height,z:z+this.group.position.z,yaw,state};
+    return {id:"ember",x:x+this.group.position.x,y:EMBER_SHORE.height,z:z+this.group.position.z,yaw,state,site:"rain",wet:this.wet};
   }
 
   dispose(){

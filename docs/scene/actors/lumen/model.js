@@ -128,7 +128,7 @@ export function createLumenModel() {
     chest.position.set(x+sway*cy+sy*(-.076*sit),y-drop+bounce,z-sway*sy+cy*(-.076*sit));
     chest.rotation.set(.046+velocity*.10+(s.lean??0),yaw,sway*.54,"YXZ");
     head.rotation.set((s.headX??0)-velocity*.05,s.headY??0,s.headZ??0);
-    for(const eye of eyes)eye.scale.y=.015*(s.blink??1)*(1-.41*sit);
+    for(const eye of eyes)eye.scale.y=.015*(s.blink??1)*(1-.41*sit)*(1-(s.eyesRelax??0));
     const dt= Number.isFinite(lastTime) ? Math.abs(time-lastTime) : 0;
     lag=dt<.23 ? THREE.MathUtils.lerp(lag,-turn,1-Math.exp(-dt*5.7)) : -turn;
     lastTime=time;
@@ -161,7 +161,9 @@ export function createLumenModel() {
       hinge(a,b,pole,.335,.338,joint,axis,flex);
       skin.pose(a,joint,b,fore);
       hand.group.position.copy(b);
-      hand.group.rotation.set(-open*1.53,-side*.09,side*(.12+open*.32));
+      const wristX=side<0?(s.wristX??0):0;
+      const wristZ=side<0?(s.wristZ??0):0;
+      hand.group.rotation.set(-open*1.53+wristX,-side*.09,side*(.12+open*.32)+wristZ);
       hand.fingers.rotation.x=(side>0?1.53:.46*(1-open));
       hand.thumb.rotation.x=side>0 ? .62 : open*.25;
     }

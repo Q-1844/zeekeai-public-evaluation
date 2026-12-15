@@ -25,6 +25,10 @@ import { EMBER_SHORE, emberBehavior, turnAngle } from "../docs/scene/actors/embe
 import { createLumenBehavior } from "../docs/scene/actors/lumen/behavior.js";
 import { shoreline } from "../docs/scene/actors/lumen/ground.js";
 import { actions } from "../docs/scene/actors/lumen/actions/index.js";
+import { ActionDirector } from "../docs/scene/actors/action-director.js";
+import { emberActions } from "../docs/scene/actors/ember-actions.js";
+import { lumenIntentions } from "../docs/scene/actors/lumen/intentions.js";
+import { connectResidentActions, residentActions } from "../docs/scene/actors/resident-api.js";
 import { FallbackWorld } from "../docs/scene/fallback-world.js";
 
 const heartLight = (x, y, z, size = 1, shape = "heart", mask) =>
@@ -94,10 +98,12 @@ for (let frame=1; frame<=Math.ceil(traveler.duration*120); frame++) {
   }
   lastPose=pose;
 }
-assert.deepEqual(active,new Set(["survey","turn","walk","check-lantern","rain-touch","watch-water","rest","idle","listen"]));
-const watch = traveler.route.find(item => item.id === "watch-water");
+for(const id of ["survey","turn","walk","rest","idle","rain-touch","shake-rain"])assert(active.has(id));
+const watcher = Array.from({length:12},(_,i)=>createLumenBehavior(shoreline,7269+i*9007))
+  .find(behavior=>behavior.route.some(item=>item.id==="watch-water"));
+const watch = watcher.route.find(item => item.id === "watch-water");
 assert.deepEqual(watch.at, shoreTrail.at(-1));
-assert(traveler.sample(watch.start + watch.duration / 2).headX > .23);
+assert(watcher.sample(watch.start + watch.duration / 2).headX > .23);
 trail.dispose();
 
 for (const [width,height] of [[1200,760],[390,844]]) {
@@ -144,7 +150,7 @@ const motion=traveler.route.find(item=>item.id==="walk");
 const walking=traveler.sample(motion.start+motion.duration*.52);
 assert(walking.velocity>.8 && Math.abs(walking.headY)>.02 && Number.isFinite(walking.swing));
 
-const routeRegion = {...expandShoreline(shoreline),rainAt};
+const routeRegion = {...expandShoreline(shoreline),rainAt,stationAt};
 const expanded = createLumenBehavior(routeRegion);
 const landscape = createLandscape(new THREE.Vector3(100,100,100));
 const shoreRay=new THREE.Raycaster(new THREE.Vector3(),new THREE.Vector3(0,-1,0));
@@ -182,17 +188,97 @@ landscape.dispose();
 const itinerary=behavior=>behavior.route.map(({id,at,duration})=>[id,at,duration]);
 assert.deepEqual(itinerary(expanded),itinerary(createLumenBehavior(routeRegion)));
 assert.notDeepEqual(itinerary(expanded),itinerary(createLumenBehavior(routeRegion,723478)));
-for(const [id,station] of [["shelter-lantern","camp"],["brace-wind","wind"],["listen","forest"]]){
-  const beat=expanded.route.find(phase=>phase.id===id && stationAt(phase.at[0]).id===station);
-  assert(beat,`${id} occurs in ${station}`);
-  const start=expanded.sample(beat.start),middle=expanded.sample(beat.start+beat.duration*.57);
-  const end=expanded.sample(beat.start+beat.duration-.0001);
-  assert.equal(middle.wet,0);
+const itineraries=Array.from({length:24},(_,i)=>createLumenBehavior({...routeRegion,hasHouse:true},7269+i*9007));
+for(const [id,station] of [
+  ["shelter-lantern","camp"],["brace-wind","wind"],["listen","forest"],["raise-lantern","forest"],
+  ["warm-glove","home"],["slow-breath","cabin"],["study-sky","dusk"],["greet-ember","rain"],["shake-rain","rain"]
+]){
+  const found=itineraries.flatMap(behavior=>behavior.route.filter(beat=>beat.id===id).map(beat=>({behavior,beat})))
+    .find(({behavior,beat})=>behavior.sample(beat.start+.01).site===station);
+  assert(found,`${id} occurs in ${station}`);
+  const {behavior,beat}=found;
+  const inputs={neighbor:[beat.at[0]+2,beat.at[1]+3]};
+  const start=behavior.sample(beat.start+.0001,inputs);
+  const middle=behavior.sample(beat.start+beat.duration*.53,inputs);
+  const end=behavior.sample(beat.start+beat.duration-.0001,inputs);
+  assert.equal(middle.state,id);
+  if (station!=="rain") assert.equal(middle.wet,0);
   assert.deepEqual(start.feet,middle.feet);
   assert.deepEqual(end.feet,middle.feet);
-  assert(Math.abs(middle.headX-start.headX)>.11);
-  assert(Math.abs((end.handY??0)-(start.handY??0))<.001);
+  const neutral=behavior.sample(beat.start+beat.duration*.53,{...inputs,director:{select:()=>({id,elapsed:6,duration:5})}});
+  const gestureFields=["headX","headY","headZ","handX","handY","lanY","breath"];
+  assert(gestureFields.some(key=>Math.abs((middle[key]??0)-(neutral[key]??0))>.06),`${id} changes the pose`);
+  for(const key of ["handY","handX","lanY","wristX","wristZ"])
+    assert(Math.abs((end[key]??0)-(start[key]??0))<.001);
 }
+
+const shoulderReach=(pose,right)=>{
+  const swing=Math.sin(pose.time*5.65)*pose.velocity*.056;
+  return right
+    ? Math.hypot(.479+(pose.lanX??0)-.287,.994+(pose.lanY??0)-1.563,.303+(pose.lanZ??0)-.081)
+    : Math.hypot(-.487+(pose.handX??0)+.287,.972+(pose.handY??0)-1.563,.248+(pose.handZ??0)-swing-.081);
+};
+for(const id of ["raise-lantern","shake-rain","warm-glove","greet-ember","slow-breath","study-sky"]){
+  for(let quarter=0;quarter<=40;quarter++){
+    const t=quarter/40*4, time=.5+quarter/40*2;
+    const pose=traveler.sample(time,{director:{select:()=>({id,elapsed:t,duration:4})}});
+    for(const right of [true,false])assert(shoulderReach(pose,right)<.673,`${id} exceeds arm reach`);
+  }
+}
+
+const director=new ActionDirector(lumenIntentions,()=>0);
+assert.equal(director.request({action:"walk"},0).reason,"unknown-action");
+assert.equal(director.request({mood:"unlisted"},0).reason,"unknown-mood");
+assert.equal(director.request({mood:"curious",action:"listen"},0).reason,"invalid-intent");
+const queued=director.request({action:"raise-lantern"},1);
+assert.equal(queued.status,"queued");
+assert.equal(director.request({mood:"curious"},1).reason,"busy");
+const forestContext={site:"forest",capabilities:new Set(["lantern"]),standing:true};
+const pause={elapsed:0,duration:5.9};
+assert.equal(director.select(2,pause,{...forestContext,standing:false}),null);
+assert.equal(director.select(2,pause,{...forestContext,site:"rain"}),null);
+assert.equal(director.select(2,pause,{...forestContext,capabilities:new Set()}),null);
+assert.deepEqual(director.select(3,{...pause,elapsed:.1},forestContext),{id:"raise-lantern",elapsed:0,duration:5.4});
+assert(!director.cancel(queued.requestId),"playing actions finish rather than cutting the pose");
+assert.equal(director.select(4,pause,{...forestContext,capabilities:new Set()}).id,"raise-lantern");
+director.select(8.43,pause,forestContext);
+assert.equal(director.status().status,"completed");
+assert.equal(director.select(9,pause,forestContext),null);
+const cancelled=director.request({action:"listen"},9);
+assert(director.cancel(cancelled.requestId));
+assert.equal(director.status().status,"cancelled");
+director.request({action:"greet-ember"},10);
+assert.equal(director.select(55,pause,forestContext),null);
+assert.equal(director.status().status,"expired");
+director.request({mood:"wary"},56);
+assert.equal(director.select(57,pause,forestContext).id,"listen");
+director.hide();
+assert.equal(director.status().status,"cancelled");
+assert.equal(director.select(57,pause,forestContext),null);
+
+const selecting=new ActionDirector(lumenIntentions,()=>0);
+selecting.request({mood:"curious"},0);
+const firstGesture=selecting.select(1,pause,forestContext).id;
+selecting.select(7,pause,forestContext);
+selecting.request({mood:"curious"},7);
+assert.notEqual(selecting.select(8,pause,forestContext).id,firstGesture);
+
+let playing=true;
+const actorStub={mode:"live",director,clock:60};
+const observations=new Map([["lumen",{x:1,y:2,z:3,state:"idle",site:"forest",wet:0}]]);
+const disconnect=connectResidentActions({actors:new Map([["lumen",actorStub]]),observations},()=>playing);
+assert(residentActions.listActions("lumen").some(action=>action.id==="warm-glove"));
+assert.deepEqual(residentActions.getState("lumen").position,{x:1,y:2,z:3});
+playing=false;
+assert.equal(residentActions.request("lumen",{mood:"calm"}).reason,"paused");
+playing=true;
+const request=residentActions.request("lumen",{mood:"calm"});
+assert(residentActions.cancel("lumen",request.requestId));
+actorStub.mode="hidden";
+assert.equal(residentActions.request("lumen",{mood:"calm"}).reason,"hidden");
+disconnect();
+assert.equal(residentActions.getState("lumen"),null);
+assert.equal(residentActions.request("lumen",{action:"listen"}).reason,"unavailable");
 
 for(let x=5;x> -108;x-=.05){
   const v=journeyMix(x,new THREE.Vector4());
@@ -318,7 +404,13 @@ for (let frame = 1; frame <= 120 * 60; frame++) {
   }
   previous = pose;
 }
-assert.deepEqual(states, new Set(["listen", "turn", "walk", "rest", "watch", "stretch"]));
+for(const id of ["listen","turn","walk","rest","watch","stretch","peer-water","huddle","shake-sparks"])
+  assert(states.has(id),`Ember acts out ${id}`);
+const emberDirector=new ActionDirector(emberActions,()=>0);
+assert.equal(emberDirector.request({mood:"friendly"},0).reason,"unsupported-mood");
+assert(emberDirector.request({mood:"playful"},0).ok);
+assert.equal(actor.sample(0,emberDirector).state,"stretch");
+assert(actor.sample(1.2,emberDirector).stretch>.4);
 assert.deepEqual(actor.sample(19.2),emberBehavior().sample(19.2));
 assert.notEqual(actor.duration,emberBehavior(473078).duration);
 

@@ -1,12 +1,12 @@
 import * as THREE from "../../vendor/three/three.module.min.js";
-import { ResidentStage } from "./resident-stage.js?v=3";
-import { LumenStage } from "./lumen/stage.js?v=6";
+import { ResidentStage } from "./resident-stage.js?v=4";
+import { LumenStage } from "./lumen/stage.js?v=7";
 import { shoreline } from "./lumen/ground.js?v=2";
-import { expandShoreline, rainAt } from "../journey/route.js?v=2";
+import { expandShoreline, rainAt, stationAt } from "../journey/route.js?v=2";
 
 const shorelineResidents = [
   {id:"ember", create:compact=>new ResidentStage(compact)},
-  {id:"lumen", create:()=>new LumenStage({region:{...expandShoreline(shoreline),hasHouse:true,rainAt}})}
+  {id:"lumen", create:()=>new LumenStage({region:{...expandShoreline(shoreline),hasHouse:true,rainAt,stationAt}})}
 ];
 
 export class Inhabitants {
