@@ -110,6 +110,13 @@ export class ObserverCamera {
           desired.target.y -= .24;
         }
       }
+      const item=observation.interaction?.id;
+      if(mode==="lumen" && (item==="pier-lamp" || item==="chimes")){
+        desired.target.x=x-(portrait ? .61 : .36);
+        desired.target.y=y+1.21;
+        desired.position.x=x+(portrait?1.05:1.43);
+        if(portrait)desired.position.z=z+Math.max(8.46,3.87/this.aspect);
+      }
       const partner = mode === "lumen" ? observations.get("ember") : observations.get("lumen");
       if (!sideView && observation.encounter?.phase === "meeting"
           && partner?.encounter?.id === observation.encounter.id
@@ -124,6 +131,12 @@ export class ObserverCamera {
         desired.position.x=x+.99;
         const building=observation.room==="cabin" ? this.cabin : this.home;
         desired.position.z=Math.max(desired.position.z,(building?.z??z)+5.8);
+        if(observation.interaction?.id==="cinema"){
+          // Frame the seat and its screen together, including on narrow glass.
+          const distance=Math.max(6.85,3.33/(this.aspect*Math.tan(THREE.MathUtils.degToRad(desired.fov*.5))));
+          desired.position.set(x-1.21,y+1.92,z+distance);
+          desired.target.set(x-2.10,y+1.36,z-1.02);
+        }
       }
     } else {
       copy(desired, this.vista);

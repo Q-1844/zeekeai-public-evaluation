@@ -1,5 +1,5 @@
 import { FallbackWorld } from "./fallback-world.js?v=12";
-import { createAtmosphereAudio } from "./audio.js?v=7";
+import { createAtmosphereAudio } from "./audio.js?v=8";
 import { EnvironmentBlend, environmentKey } from "./environment.js?v=1";
 import { clamp } from "./math.js?v=4";
 import { DEFAULT_TUNING, RAIN_PRESETS, rainTuning, residentMode } from "./rain-tuning.js?v=1";
@@ -170,6 +170,9 @@ async function init(){
         if(world===webgl){
           renderLocation();
           if(audio.enabled)audio.setShore(webgl.journey.weights);
+          const traveler=webgl.lumen;
+          audio.followChimes(traveler.resident.visible ? traveler.state?.interaction : null,
+            traveler.mode==="live" && !instant && webgl.journey.weights.z>.65);
         }
       }
     }
@@ -278,6 +281,9 @@ async function init(){
         const building=room==="cabin" ? "木屋" : "小屋";
         const floor=resident.state==="stairs" ? "楼梯" : resident.level>1 ? "二楼" : "一楼";
         name=building+floor;
+        const use=resident.interaction;
+        if(use?.id==="cinema" && use.phase==="watching" && (followsLumen || cameraControl.value==="home-section"))
+          name=use.program==="ascent"?"《云上来信》":"《归航》";
       }
       if (locationLabel.value !== name) locationLabel.value = name;
     }
@@ -329,7 +335,7 @@ async function init(){
   // Keep the initial UI responsive and the fallback visible until the actual
   // GPU renderer has rendered a frame successfully.
   try{
-    const {WebGLWorld}=await import("./webgl-world.js?v=24");
+    const {WebGLWorld}=await import("./webgl-world.js?v=25");
     if(disposed)return;
     webgl=new WebGLWorld(root,compact,()=>{if(!disposed)useFallback();},()=>{
       if(!disposed && !shouldDraw() && world===webgl)paint(true);

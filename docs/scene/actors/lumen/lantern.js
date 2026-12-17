@@ -1,5 +1,5 @@
 import * as THREE from "../../../vendor/three/three.module.min.js";
-import { loft } from "./atelier.js?v=1";
+import { loft } from "./atelier.js?v=2";
 
 export function wire(points,radius,material) {
   const line=new THREE.CatmullRomCurve3(points.map(point=>new THREE.Vector3(...point)));

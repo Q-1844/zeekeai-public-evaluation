@@ -1,6 +1,6 @@
 import * as THREE from "../../vendor/three/three.module.min.js";
-import { ResidentStage } from "./resident-stage.js?v=6";
-import { LumenStage } from "./lumen/stage.js?v=10";
+import { ResidentStage } from "./resident-stage.js?v=7";
+import { LumenStage } from "./lumen/stage.js?v=11";
 import { shoreline } from "./lumen/ground.js?v=2";
 import { ResidentEncounter } from "./resident-encounter.js?v=1";
 import { emberShoreOffset } from "./encounter-layout.js?v=1";

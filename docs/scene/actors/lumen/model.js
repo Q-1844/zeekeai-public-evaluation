@@ -1,7 +1,7 @@
 import * as THREE from "../../../vendor/three/three.module.min.js";
-import { loft,surface,pigment,sleeve } from "./atelier.js?v=1";
-import { cloak,hood,scarf } from "./garments.js?v=2";
-import { makeLantern,wire } from "./lantern.js?v=1";
+import { loft,surface,pigment,sleeve } from "./atelier.js?v=2";
+import { cloak,hood,scarf } from "./garments.js?v=3";
+import { makeLantern,wire } from "./lantern.js?v=2";
 
 // Legs and arms are independent two-link chains with different bend planes.
 function hinge(a,b,pole,upper,lower,out,axis,flex) {
@@ -66,6 +66,8 @@ export function createLumenModel() {
   const scarfCloth=pigment(0x73573c,{cloth:1,trim:.68,shine:.11},light);
   const eyeMaterial=new THREE.MeshBasicMaterial({color:0xb2c9bf});
   const materials=[oil,hoodCloth,binding,mantle,vest,leather,lining,brass,scarfCloth,eyeMaterial];
+  const objectLight=new THREE.Vector3();
+  for(const paint of materials)if(paint.uniforms?.uBounce)paint.uniforms.uBounce.value=objectLight;
   function mesh(parent,geo,material,x=0,y=0,z=0) {
     const m=new THREE.Mesh(geo,material);
     m.position.set(x,y,z);parent.add(m);return m;
@@ -121,6 +123,13 @@ export function createLumenModel() {
   function pose(s,clothFloor) {
     const {x,z,y,yaw,feet,velocity,turn,time}=s;
     const calm=s.breath??0,sit=s.sit??0;
+    const use=s.interaction;
+    if(use?.id==="cinema"){
+      if(use.program==="ascent")objectLight.set(.32,.14,.064);
+      else objectLight.set(.078,.19,.26);
+      objectLight.multiplyScalar(use.power*(.86+.095*Math.sin(use.progress*12)));
+    } else if(use?.id==="pier-lamp")objectLight.set(.39,.16,.044).multiplyScalar(use.power);
+    else objectLight.setScalar(0);
     const drop=sit*(.83-(s.seatHeight??.42));
     const bounce=(s.bob??0)+calm*.012;
     const sy=Math.sin(yaw),cy=Math.cos(yaw);

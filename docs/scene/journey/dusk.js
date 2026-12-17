@@ -1,3 +1,4 @@
+import { pierLamp } from "../objects/shore-props.js?v=1";
 import * as THREE from "../../vendor/three/three.module.min.js";
 import { grass, scenery } from "./scenery.js?v=2";
 import { terrainHeight } from "./landscape.js?v=2";
@@ -39,6 +40,7 @@ function boat(set) {
 
 export function buildRegion() {
   const set=scenery();
+  const interact=pierLamp(set);
   const skiff=boat(set);
   const x=-48.9,z=-5.84,y=terrainHeight(x,z);
   set.beam([x,y-.16,z],[x+.03,y+.91,z+.046],.086,0x615040);
@@ -63,7 +65,12 @@ export function buildRegion() {
   set.group.add(plants.mesh);
   return {
     group:set.group,
-    update(time) { skiff.position.y=.027+.014*Math.sin(time*1.46);skiff.rotation.x=.023*Math.sin(time*1.12);plants.update(time); },
+    update(time,ratio,visit) {
+      interact(visit?.visitor?.interaction);
+      skiff.position.y=.027+.014*Math.sin(time*1.46);
+      skiff.rotation.x=.023*Math.sin(time*1.12);
+      plants.update(time);
+    },
     dispose: set.dispose
   };
 }

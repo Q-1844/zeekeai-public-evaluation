@@ -1,5 +1,6 @@
 import { clamp, seeded, TAU } from "../math.js?v=4";
 
+import { warmBud } from "../objects/interactions.js?v=1";
 import { emberActions } from "./ember-actions.js?v=2";
 import { shelfHeight } from "./encounter-layout.js?v=1";
 import { encounterPulse as pulse } from "./resident-encounter.js?v=1";
@@ -112,7 +113,7 @@ export function emberBehavior(seed=15531) {
       go(target);
       face(target===far?.34:-.48);
       if(target===far) {
-        add("rest",6.1+random()*4.9);
+        add("rest",6.1+random()*4.9,{bud:index!==1});
         if(index===0 || random()<.35)add("huddle",4.3+random()*.8);
         if(index===1 && random()<.6)add("dim-sorrow",5.1+random()*.7);
       }else add(edgeGestures[edgeVisits++%edgeGestures.length],4.4+random()*1.8);
@@ -154,10 +155,10 @@ export function emberBehavior(seed=15531) {
             greetingTime=time;
             return idle(segment.position,segment.yaw,greetingTarget===null?"listen":segment.state,time,u,greetingTarget??0);
           }
-          return {
-            ...idle(segment.position,segment.yaw,segment.state,time,u),
-            meetingReady: true
-          };
+          const pose=idle(segment.position,segment.yaw,segment.state,time,u);
+          if(segment.bud)pose.interaction=warmBud(u,pose);
+          pose.meetingReady=!segment.bud;
+          return pose;
         }
         cursor -= segment.duration;
       }

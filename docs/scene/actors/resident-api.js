@@ -41,6 +41,7 @@ export const residentActions = Object.freeze({
       wet: seen?.wet ?? null, capabilities: [...(seen?.capabilities ?? [])],
       behaviors: [...(actor.director.catalog.get(seen?.state)?.behaviors ?? [])],
       encounter: seen?.encounter ? {...seen.encounter} : null,
+      interaction: seen?.interaction ? {...seen.interaction} : null,
       request: actor.director.status()
     };
   },
@@ -51,7 +52,7 @@ export const residentActions = Object.freeze({
     if (!actor?.director) return {ok: false, reason: "unknown-resident"};
     if (actor.mode === "hidden") return {ok: false, reason: "hidden"};
     if (actor.mode !== "live" || !session.isPlaying()) return {ok: false, reason: "paused"};
-    if (session.inhabitants.encounters?.frame(id)) return {ok: false, reason: "busy"};
+    if (session.inhabitants.encounters?.frame(id) || session.inhabitants.observations.get(id)?.interaction) return {ok: false, reason: "busy"};
     return actor.director.request(intent, actor.clock);
   },
 

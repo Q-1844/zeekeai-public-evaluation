@@ -4,8 +4,8 @@ import { journeyMix, rainAt, stationAt, stations } from "./route.js?v=2";
 
 const load = {
   camp: () => import("./camp.js?v=2"),
-  dusk: () => import("./dusk.js?v=2"),
-  wind: () => import("./wind.js?v=2"),
+  dusk: () => import("./dusk.js?v=3"),
+  wind: () => import("./wind.js?v=3"),
   forest: () => import("./forest.js?v=2")
 };
 

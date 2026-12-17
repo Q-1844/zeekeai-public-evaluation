@@ -15,6 +15,29 @@ export function createAtmosphereAudio() {
   const Audio = window.AudioContext || window.webkitAudioContext;
   let ctx, source, high, low, gain, wanted = false, mode = "rain", generation = 0, suspendTimer;
   const shore=[0,0,0,0];
+  let lastStrike;
+  const voices=new Set();
+  function ring(frequency){
+    const now=ctx.currentTime;
+    const tone=ctx.createOscillator(), envelope=ctx.createGain();
+    tone.frequency.value=frequency;
+    envelope.gain.setValueAtTime(.00001,now);
+    envelope.gain.linearRampToValueAtTime(.006,now+.014);
+    envelope.gain.exponentialRampToValueAtTime(.00001,now+1.65);
+    tone.connect(envelope);envelope.connect(ctx.destination);
+    voices.add(envelope);
+    tone.onended=()=>{voices.delete(envelope);tone.disconnect();envelope.disconnect();};
+    tone.start(now);tone.stop(now+1.7);
+  }
+  function followChimes(use,near){
+    if(use?.id!=="chimes"){lastStrike=null;return;}
+    // Only trigger crossings. Switching cameras or resuming mid-swing
+    // must not replay old notes or queue a burst after a slow frame.
+    const index=use.phase==="reaching"?-1:Math.floor(use.age/.15);
+    if(near && wanted && ctx?.state==="running" && index>=0 && index<3 && lastStrike!=null && lastStrike<index)
+      ring([783.99,659.25,523.25][index]);
+    lastStrike=index;
+  }
   function configure() {
     if (!ctx || ctx.state === "closed") return;
     const now = ctx.currentTime;
@@ -61,6 +84,10 @@ export function createAtmosphereAudio() {
       }
       if(id!==generation) return wanted;
       configure();
+      if(!on && ctx)for(const voice of voices){
+        voice.gain.cancelScheduledValues(ctx.currentTime);
+        voice.gain.setTargetAtTime(0,ctx.currentTime,.016);
+      }
       if (!on && ctx) suspendTimer=setTimeout(()=>{if (!wanted && id===generation)void ctx.suspend().catch(()=>{});},480);
       return wanted;
     } catch { if(id===generation)wanted=false; return false; }
@@ -75,5 +102,5 @@ export function createAtmosphereAudio() {
     for (let i=0;i<shore.length;i++) shore[i]=next[i];
     configure();
   }
-  return { supported:Boolean(Audio),setEnabled,setVisible,setShore,setMode(value){mode=value;configure();},get enabled(){return wanted;} };
+  return { supported:Boolean(Audio),setEnabled,setVisible,setShore,followChimes,setMode(value){mode=value;configure();},get enabled(){return wanted;} };
 }

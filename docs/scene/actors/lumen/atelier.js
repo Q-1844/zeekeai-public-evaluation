@@ -53,7 +53,7 @@ export function pigment(color, options, lamp) {
   return new THREE.ShaderMaterial({
     side:THREE.DoubleSide,
     uniforms:{
-      uTint:{value:new THREE.Color(color)},uLamp:{value:lamp},uCloth:{value:cloth},
+      uBounce:{value:new THREE.Vector3()},uTint:{value:new THREE.Color(color)},uLamp:{value:lamp},uCloth:{value:cloth},
       uShine:{value:shine},uEmit:{value:emit},uTrim:{value:trim},uEdge:{value:edge},uEyes:{value:eyes}
     },
     vertexShader:/* glsl */ `
@@ -68,7 +68,7 @@ export function pigment(color, options, lamp) {
       }
     `,
     fragmentShader:/* glsl */ `
-      uniform vec3 uTint,uLamp;
+      uniform vec3 uTint,uLamp,uBounce;
       uniform float uCloth,uShine,uEmit,uTrim,uEdge,uEyes;
       varying vec3 p,n,w;
       varying vec2 pattern;
@@ -98,6 +98,9 @@ export function pigment(color, options, lamp) {
         vec3 rgb=tint*(vec3(.35,.43,.49)+bright*vec3(.44,.53,.57))*uEdge
           + vec3(.075,.137,.148)*rim*max(0.,dot(normal,back))*uEdge
           + vec3(.33,.54,.60)*spec*.37 + vec3(.88,.36,.10)*warm*.56 + uTint*uEmit;
+        // A local wash from the screen or pier lamp, without another scene light.
+        float facing=max(0.,dot(normal,mat3(viewMatrix)*vec3(-.94,.23,-.24)));
+        rgb+=uBounce*facing*(.32+rim*.68)*uEdge;
         gl_FragColor=vec4(rgb*(1.-uEyes*.12),1.);
         #include <colorspace_fragment>
       }

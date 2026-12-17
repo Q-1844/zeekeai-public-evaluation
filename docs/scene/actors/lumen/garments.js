@@ -1,5 +1,5 @@
 import * as THREE from "../../../vendor/three/three.module.min.js";
-import { surface,profile } from "./atelier.js?v=1";
+import { surface,profile } from "./atelier.js?v=2";
 
 export function hood(material,lining,binding) {
   const shape=[

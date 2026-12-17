@@ -76,6 +76,23 @@
 
 桥面与脚底高度共用 `encounter-layout.js`。配对与时间安排在 `resident-encounter.js`，两位居民分别复用自己的步态和转身动作。角色近景会在实际交会时轻移到两人之间。通过 `getState(id).encounter` 能查看当前配对编号、类型和阶段。只处于接近、交会或离开阶段时有值；这段时间角色会报告忙碌。实现参考了 [AI Town 的交会距离及冷却](https://github.com/a16z-infra/ai-town/blob/main/convex/constants.ts)、[Unreal Engine Smart Objects 的预留机制](https://dev.epicgames.com/documentation/en-us/unreal-engine/smart-objects-in-unreal-engine---overview) 和 [《模拟人生 4》的姿态约束](https://www.gdcvault.com/play/1021210/Concurrent-Interactions-in-The-Sims)。
 
+## 居民与物品
+
+在「沉浸观雨」选「旅人近景」，可跟着旅人进屋和沿岸散步。「小屋室内」是固定机位，切换镜头不会把居民传送到物品旁。想看石滩上的花，选「跟随余烬」。需要 WebGL2、播放中的场景和自由活动的居民。
+
+| 位置 | 物品 ID | 行为 |
+| --- | --- | --- |
+| 湖畔小屋二楼 | `cinema` | 旅人第一次回家会坐下，按扶手开关，观看《归航》或《云上来信》，关机后再起身。再次进屋时也可能只休息 |
+| 黄昏船湾 | `pier-lamp` | 旅人按下船灯旁的按钮，灯光亮起，照暖斗篷边缘，随后熄灭 |
+| 风过灰岬 | `chimes` | 旅人拨动铜管，停步侧耳。开启环境声音、镜头靠近灰岬时可以听见三声轻响 |
+| 雨幕湖岸 | `fire-bud` | 余烬在石滩东端蹲下拢手，花瓣借火光打开，热度消散后再合拢 |
+
+交互时，`residentActions.getState(id).interaction` 是一份独立快照，包含物品 `id`、阶段 `phase`、进度 `progress` 和强度 `power`。放映时另有 `program`，`beacon` 对应《归航》，`ascent` 对应《云上来信》。放映进度指影片本身，其他物件的进度包含预备与收势。空闲或隐藏时返回 `null`。使用物品期间，额外的动作请求返回 `busy`。暂停角色会保留当前姿态和物品状态。
+
+新增物品时，在 `objects/interactions.js` 声明触点和动作曲线，把停留安排在对应居民的路线中。物件网格由所在区域创建和释放。根据同一个角色时间计算手势和物件反馈，换镜头或重新载入岸段时可以从当前时刻继续。交互位置和角色动作分开的做法参考 [Unreal Engine Smart Objects](https://dev.epicgames.com/documentation/en-us/unreal-engine/smart-objects-in-unreal-engine---overview)。
+
+`objects/reels.js` 用本地画布绘制两段原创动画。屏幕在第一次可见放映时创建一张 480 × 270 的纹理，主相机和水面共用。播放进度跨过下一个画格才重新绘制和上传，暂停时复用已有纹理。风铃用 Web Audio 合成，在用户打开环境声音后才会发声。所有交互均在浏览器内运行。
+
 ## 从同页面代码调用动作
 
 现有自主巡游仍会自动选择动作。未来的 Agent 可通过同页面 ES 模块读取状态、按动作名、共用行为语义或情绪标签提交一次请求。**行为是意图，动作是角色自己的具体实现。** 旅人与余烬不共用骨骼或动画资源，也不需要为此修改雨景渲染器。暂不提供 HTTP 服务、持续情绪模拟或模型调用。
@@ -109,7 +126,7 @@ if (request.ok) console.log(request.requestId);
 | `listBehaviors()` | 共用行为词表、名称、含义 |
 | `listBehaviors(id)` | 该角色支持的行为、具体动作 ID、按最近一次感知过滤的 `eligibleHere`（尚无感知时为 null） |
 | `listActions(id)` | 动作 ID、名称、时长、情绪与行为标签、适用地点、前置条件 |
-| `getState(id)` | 可见模式、播放状态、位置、动作、行为标签、地点、雨量、可感知条件、偶遇阶段、最近一次请求 |
+| `getState(id)` | 可见模式、播放状态、位置、动作、行为标签、地点、雨量、可感知条件、偶遇阶段、物品互动、最近一次请求 |
 | `request(id, {behavior, mood?})` / `request(id, {action})` / `request(id, {mood})` | 接收后返回请求 ID 和 `queued`，实际开始时记录选中的动作。拒绝时返回原因 |
 | `cancel(id, requestId)` | 取消尚未播放的请求 |
 

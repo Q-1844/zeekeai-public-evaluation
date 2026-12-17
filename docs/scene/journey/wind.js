@@ -1,3 +1,4 @@
+import { chimes } from "../objects/shore-props.js?v=1";
 import * as THREE from "../../vendor/three/three.module.min.js";
 import { grass, scenery } from "./scenery.js?v=2";
 import { terrainHeight } from "./landscape.js?v=2";
@@ -40,6 +41,7 @@ function banner(set, x, y, z) {
 
 export function buildRegion() {
   const set=scenery();
+  const interact=chimes(set);
   const x=-72.20,z=-9.37,y=terrainHeight(x,z);
   set.beam([x,y,z],[x+.05,y+3.10,z-.042],.056,0x59656a);
   set.mesh("stone",0x819094,[x+.05,y+3.10,z-.042],[.092,.078,.092]);
@@ -68,7 +70,11 @@ export function buildRegion() {
   set.group.add(blades.mesh);
   return {
     group:set.group,
-    update(time) {pennant.value=time;blades.update(time);},
+    update(time,ratio,visit) {
+      interact(time,visit?.visitor?.interaction);
+      pennant.value=time;
+      blades.update(time);
+    },
     dispose: set.dispose
   };
 }

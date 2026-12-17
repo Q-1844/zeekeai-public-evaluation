@@ -1,7 +1,7 @@
 import * as THREE from "../../vendor/three/three.module.min.js";
 import { carpentry, woodGrain } from "./kit.js?v=2";
-import { furnish } from "./furnishings.js?v=1";
-import { house, porch, stairs, stairEnd, upstairs, doorwayZ } from "./plan.js?v=1";
+import { furnish } from "./furnishings.js?v=2";
+import { house, porch, stairs, stairEnd, upstairs, doorwayZ } from "./plan.js?v=2";
 import { bridgeHeight, bridgeJunction, bridgeLanding, bridgeLength, bridgePoint, headingTo }
   from "../actors/encounter-layout.js?v=1";
 
@@ -264,8 +264,8 @@ export function createLakesideHouse() {
         swing=(1-THREE.MathUtils.smoothstep(near,1.18,2.27))*1.39;
       }
       kit.door.rotation.y=instant ? swing : THREE.MathUtils.damp(kit.door.rotation.y,swing,6.4,delta);
-      lighting(time);
+      lighting.update(time,visitor);
     },
-    dispose:kit.dispose
+    dispose(){lighting.dispose();kit.dispose();}
   };
 }

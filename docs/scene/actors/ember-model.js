@@ -1,6 +1,6 @@
 import * as THREE from "../../vendor/three/three.module.min.js";
 import { createFireVolume } from "../campfire.js?v=10";
-import { blink, breath } from "./ember-behavior.js?v=5";
+import { blink, breath } from "./ember-behavior.js?v=6";
 
 // Night on a drowned basalt shelf. Ember's charcoal shell catches light
 // from its own amber crown. Ankles end in flat soles above the shelf; hips

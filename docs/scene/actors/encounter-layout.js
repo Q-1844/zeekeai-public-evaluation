@@ -1,4 +1,4 @@
-import { house, porch } from "../home/plan.js?v=1";
+import { house, porch } from "../home/plan.js?v=2";
 import { ease } from "./lumen/actions/feet.js?v=1";
 
 const [from, to] = porch.slice(2, 4);

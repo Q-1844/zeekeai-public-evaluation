@@ -1,10 +1,10 @@
 import * as THREE from "../../../vendor/three/three.module.min.js";
-import { createContactShadow } from "../resident-stage.js?v=6";
+import { createContactShadow } from "../resident-stage.js?v=7";
 import { ActionDirector } from "../action-director.js?v=2";
 import { lumenIntentions } from "./intentions.js?v=2";
-import { createLumenBehavior } from "./behavior.js?v=10";
-import { createLumenModel } from "./model.js?v=3";
-import { houseSurface } from "../../home/plan.js?v=1";
+import { createLumenBehavior } from "./behavior.js?v=11";
+import { createLumenModel } from "./model.js?v=4";
+import { houseSurface } from "../../home/plan.js?v=2";
 import { cabinSurface } from "../../journey/forest-plan.js?v=1";
 import { poseLumenEncounter } from "./encounter.js?v=1";
 import { bridgeHeight } from "../encounter-layout.js?v=1";
@@ -82,7 +82,7 @@ export class LumenStage {
   observe() {
     if(!this.state)return null;
     const {x,y,z,yaw,state,inside,room,site,wet,capabilities}=this.state;
-    return {id:"lumen",x:x+this.group.position.x,y:y+this.group.position.y,z:z+this.group.position.z,yaw,state,inside,room,site,wet,capabilities,encounter:this.encounter};
+    return {id:"lumen",x:x+this.group.position.x,y:y+this.group.position.y,z:z+this.group.position.z,yaw,state,inside,room,site,wet,capabilities,encounter:this.encounter,interaction:this.state.interaction??null};
   }
 
   dispose(){

@@ -1,11 +1,12 @@
 import { actions, poseLayers } from "./actions/index.js?v=8";
 import { angle, repose } from "./actions/feet.js?v=1";
+import { programs, shoreStops, useObject } from "../../objects/interactions.js?v=1";
 import { seeded } from "../../math.js?v=4";
 import { bridgeJunction, bridgeLanding, headingTo } from "../encounter-layout.js?v=1";
 
 import { shoreRoute } from "./shore-route.js?v=1";
 import { foyer, house, insideHouse, porch, stairBottom, stairTop,
-  treads, upstairs, upstairsAisle, upstairsSeat } from "../../home/plan.js?v=1";
+  treads, upstairs, upstairsAisle, upstairsSeat } from "../../home/plan.js?v=2";
 
 import { bottom, cabin, cabinTreads, forestPorch, insideCabin, loft,
   loftTurn, readingSeat, threshold, top } from "../../journey/forest-plan.js?v=1";
@@ -95,6 +96,7 @@ export function createLumenBehavior(region, seed=7269) {
     turn(headingTo(bridgeJunction, bridgeLanding));
     add("idle", 10.4, { meetingStop: true });
   }
+  let visits=0, reel=region.hasHouse ? Math.floor(random()*programs.length) : 0;
   function visitHome() {
     if (region.encounters) {
       traverse([at, ...porch.slice(0, 3), bridgeJunction]);
@@ -109,7 +111,10 @@ export function createLumenBehavior(region, seed=7269) {
     arrive(upstairsAisle);
     arrive(upstairsSeat);
     turn(-Math.PI/2);
-    add("rest",8.4+random()*3.3,{seatHeight:.42});
+    // Use the first quiet evening, sometimes just rest on the return trip.
+    if(visits++===0 || random()<.58) {
+      add("rest",23+random()*4,{seatHeight:.42,item:"cinema",reel:reel++});
+    } else add("rest",8.4+random()*3.3,{seatHeight:.42});
     pause("home-window",["slow-breath","warm-glove","downcast"]);
     arrive(upstairsAisle);
     arrive(stairTop);
@@ -123,7 +128,12 @@ export function createLumenBehavior(region, seed=7269) {
       traverse([bridgeJunction, ...porch.slice(0, 3).reverse()]);
     } else traverse([...porch].reverse());
   }
-  function pauseAtChapter(chapter) {
+  function pauseAtChapter(chapter,outbound=false) {
+    const stop=shoreStops[chapter.id];
+    if(stop && outbound && (!lastAt.has(chapter.id) || random()<.54)){
+      turn(stop.yaw);
+      add("idle",stop.duration,{item:stop.id,site:chapter.id});
+    }
     turn(chapter.turn);
     pause(chapter.id,[chapter.action,...(coastalGestures[chapter.id]??[])],chapter.id);
   }
@@ -134,7 +144,7 @@ export function createLumenBehavior(region, seed=7269) {
     pause("rain-gauge",["watch-water","listen"]);
     for (const chapter of region.chapters ?? []) {
       traverse(chapter.points,coastBeat*(chapter.id==="wind"?1.07:1));
-      pauseAtChapter(chapter);
+      pauseAtChapter(chapter,true);
       if(chapter.id==="forest")visitCabin();
     }
     const returnStop=pick([null,"dusk","wind"]);
@@ -190,7 +200,7 @@ export function createLumenBehavior(region, seed=7269) {
       const gaze=closeNeighbor ? Math.max(-.55,Math.min(.55,angle(local.yaw,arrival([local.x,local.z],neighbor)))):.39;
       const progress={elapsed:t,duration:motion.duration};
       const sensed=[...capabilities];
-      const override=director?.select(time,progress,{site,capabilities,target:gaze,standing:!walking&&motion.id!=="rest"});
+      const override=director?.select(time,progress,{site,capabilities,target:gaze,standing:!walking&&!motion.item&&motion.id!=="rest"});
       let action=motion.id;
       const layers=[{id:"idle",t:time},{id:"carry",t:time}];
       if(override) {
@@ -199,7 +209,7 @@ export function createLumenBehavior(region, seed=7269) {
         // changes during playback. Context is checked at the pause boundary.
         for(const key of actions.get(override.id).requires??[])capabilities.add(key);
         if(action!=="idle")layers.push({id:action,t:override.elapsed,duration:override.duration,target:override.target??gaze});
-      }else{
+      }else if(!motion.item){
         let target=gaze;
         if(motion.id==="greet-ember"){
           const key=time-t;
@@ -219,8 +229,10 @@ export function createLumenBehavior(region, seed=7269) {
       if(motion.id==="walk")layers.push({id:"survey",t,duration:motion.duration,target:gaze*.66});
       const onStairs=motion.id==="stairs";
       const level=motion.level;
+      const pose=poseLayers(layers,{time,move:local.velocity,turn:local.turn},capabilities);
+      const interaction=motion.item ? useObject(motion,t,Math.floor(time/elapsed),pose) : null;
       return {
-        ...local,...poseLayers(layers,{time,move:local.velocity,turn:local.turn},capabilities),
+        ...local,...pose,interaction,
         y:local.y??level??region.ground(local.x,local.z),
         time,state:action,progress,meetingStop:motion.meetingStop===true,capabilities:sensed,wet,level,inside:room!==null,room,site,
         feet:onStairs ? local.feet

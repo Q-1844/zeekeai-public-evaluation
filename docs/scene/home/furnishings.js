@@ -1,5 +1,6 @@
+import { createCinema } from "../objects/cinema.js?v=1";
 import * as THREE from "../../vendor/three/three.module.min.js";
-import { upstairsSeat, house, upstairs } from "./plan.js?v=1";
+import { upstairsSeat, house, upstairs } from "./plan.js?v=2";
 
 export function furnish(kit, inks) {
   const { box,bar,mesh,group,finish }=kit;
@@ -143,10 +144,19 @@ export function furnish(kit, inks) {
     box(dark,[seatX+.40,y2+.175,seatZ+z],[.13,.35,.155]);
   box(wood,[seatX+.62,y2+.74,seatZ],[.102,.57,1.50]);
   box(wool,[seatX+.468,y2+.58,seatZ-.49],[.122,.34,.345],[.18,0,.18]);
-  const loft=lamp(x+12.45,y2+2.30,front-3.16,0,6.3);
-  bar(iron,[x+12.45,y2+2.34,front-3.16],[x+12.45,y2+3.18,front-3.16],.024);
-  return time=>{
-    hearth.intensity=8.1+.48*Math.sin(time*6.6)+.28*Math.sin(time*11.4);
-    loft.intensity=6.4+.16*Math.sin(time*2.1);
+  const loft=lamp(x+11.20,y2+2.30,front-3.16,0,6.3);
+  bar(iron,[x+11.20,y2+2.34,front-3.16],[x+11.20,y2+3.18,front-3.16],.024);
+  const cinema=createCinema(kit,inks);
+  const houseLight=loft.color.clone();
+  const silver=new THREE.Color(0x9dcaff), peach=new THREE.Color(0xffb38b);
+  return {
+    update(time,visitor){
+      const use=visitor?.interaction;
+      const power=cinema.update(use);
+      hearth.intensity=8.1+.48*Math.sin(time*6.6)+.28*Math.sin(time*11.4);
+      loft.intensity=6.4+.16*Math.sin(time*2.1)-2.2*power;
+      loft.color.copy(houseLight).lerp(use?.program==="beacon"?silver:peach,power*.88);
+    },
+    dispose:cinema.dispose
   };
 }

@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import * as THREE from "../docs/vendor/three/three.module.min.js";
+import { createLumenModel } from "../docs/scene/actors/lumen/model.js";
+import { createFireBud } from "../docs/scene/objects/fire-bud.js";
+import { seatSwitch, touch } from "../docs/scene/objects/interactions.js";
 import { ObserverCamera } from "../docs/scene/observer-camera.js";
 import { createLakesideHouse } from "../docs/scene/home/world.js";
 import { house, insideHouse, stairs, stairSurface, upstairs } from "../docs/scene/home/plan.js";
@@ -324,6 +327,69 @@ const indoorsRest=residentRoute.route.find(phase=>phase.id==="rest" && phase.lev
 assert(insideHouse(...indoorsRest.at));
 assert.equal(residentRoute.sample(indoorsRest.start+3).y,upstairs);
 assert(residentRoute.sample(indoorsRest.start+3).sit>.84);
+// A sampled use owns the hands and the object on the same clock. Probe
+// discontinuous times too, as the observer can arrive in the middle of a shot.
+const screen=cottage.group.getObjectByName("Loft screen");
+const visitorModel=createLumenModel();
+const useAt=(beat,seconds)=>residentRoute.sample(beat.start+seconds);
+assert.equal(indoorsRest.item,"cinema");
+const film=useAt(indoorsRest,10);
+assert.equal(film.interaction.phase,"watching");
+assert.equal(film.interaction.power,1);
+assert.equal(film.sit,1);
+assert.notEqual(film.interaction.program,useAt(indoorsRest,10+residentRoute.duration).interaction.program);
+assert.equal(useAt(indoorsRest,1.75).interaction.power,0);
+for(const time of [3.19,indoorsRest.duration-3.04]){
+  const atKey=useAt(indoorsRest,time);
+  const wristX=atKey.x+.076-(.248+atKey.handZ);
+  const wristZ=atKey.z-.487+atKey.handX;
+  assert.equal(atKey.interaction.press,1);
+  assert(Math.abs(wristX-atKey.x-seatSwitch.x)<.001);
+  assert(Math.abs(wristZ-atKey.z-seatSwitch.z)<.001);
+  assert(Math.abs(.972+atKey.handY-.41-.16-seatSwitch.top+.024)<.001);
+}
+cottage.update(10,0,true,film,true,true);
+assert(screen.visible);
+assert.equal(screen.material.map,null,"no bitmap until a visible draw");
+cottage.update(10,0,true,null,true,true);
+assert(!screen.visible,"hidden viewer leaves no running screen");
+const testActor={mode:"live",clock:film.time,director:new ActionDirector(lumenIntentions)};
+const releaseApi=connectResidentActions({
+  actors:new Map([["lumen",testActor]]), observations:new Map([["lumen",film]])
+},()=>true);
+const useSnapshot=residentActions.getState("lumen").interaction;
+assert.deepEqual(useSnapshot,film.interaction);
+useSnapshot.phase="changed";
+assert.equal(residentActions.getState("lumen").interaction.phase,"watching");
+assert.equal(residentActions.request("lumen",{action:"listen"}).reason,"busy");
+releaseApi();
+for(const id of ["cinema","pier-lamp","chimes"]){
+  const beat=residentRoute.route.find(b=>b.item===id);
+  assert(beat);
+  const first=useAt(beat,0.001), last=useAt(beat,beat.duration-.001);
+  assert.deepEqual(first.feet,last.feet);
+  for(let i=0;i<100;i++){
+    const t=beat.duration*(i+.5)/100;
+    const pose=useAt(beat,t);
+    assert.equal(pose.interaction.id,id);
+    assert.deepEqual(pose.feet,first.feet);
+    assert(pose.interaction.power>=0 && pose.interaction.power<=1);
+    const reach=Math.hypot(-.20+pose.handX,-.591+pose.handY,.167+pose.handZ);
+    assert(reach<.673,"glove stays within the two-bone reach");
+    if(i%10===0)visitorModel.pose(pose,()=>pose.y);
+  }
+  assert(Math.abs(last.handX)<.0001 && Math.abs(last.handY)<.0001);
+  assert.equal(last.interaction.power,0);
+  if(id==="cinema")continue;
+  const contact=useAt(beat,1.64);
+  assert(Math.abs(contact.handX-.487-touch.x)<.001);
+  assert(Math.abs(contact.handY+.972-touch.y)<.001);
+  assert(Math.abs(contact.handZ+.248+.16-touch.z)<.001);
+  assert.equal(contact.interaction.press,1);
+  assert.equal(useAt(beat,1.3).interaction.power,0);
+  assert.equal(useAt(beat,2.8).interaction.power,1);
+}
+visitorModel.dispose();
 const forestBuilding=buildCabin();
 forestBuilding.update(0,{cutCabin:true,instant:true});
 forestBuilding.group.updateMatrixWorld(true);
@@ -413,6 +479,25 @@ assert(sideCamera.getWorldDirection(new THREE.Vector3()).x===0);
 
 const actor = emberBehavior();
 const states = new Set();
+const bud=createFireBud(EMBER_SHORE.height);
+const corolla=bud.group.children[1];
+const folded=corolla.instanceMatrix.array.slice();
+let bloomed=false;
+for(let t=0;t<actor.duration;t+=.1){
+  const visit=actor.sample(t);
+  if(visit.interaction?.id!=="fire-bud")continue;
+  assert(!visit.meetingReady);
+  if(visit.interaction.phase==="blooming"){
+    bud.update(visit.interaction);
+    assert.notDeepEqual(corolla.instanceMatrix.array,folded);
+    bud.update(null);
+    assert.deepEqual(corolla.instanceMatrix.array,folded);
+    bloomed=true;
+    break;
+  }
+}
+assert(bloomed);
+bud.dispose();
 let previous = actor.sample(0);
 for (let frame = 1; frame <= 120 * 60; frame++) {
   const pose = actor.sample(frame / 60);
@@ -701,4 +786,4 @@ for(const [w,h,compact] of [[1440,850,false],[390,844,true]]){
   renderer.render(1.25);
 }
 assert(draws>100&&lines>100);
-console.log("Rain geometry, projection masks, tuning, resident stance and action layers, campfire, planar reflector and compatibility renderer passed.");
+console.log("Rain geometry, projection masks, tuning, resident stance, object interactions and action layers, campfire, planar reflector and compatibility renderer passed.");

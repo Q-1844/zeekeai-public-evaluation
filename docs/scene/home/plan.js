@@ -30,7 +30,7 @@ export const stairEnd=stairs.x+stairs.tread*stairs.count;
 export const stairBottom=[stairs.x-.31,stairs.z];
 export const stairTop=[stairEnd+.31,stairs.z];
 export const foyer=[x+.78,doorwayZ];
-export const upstairsSeat=[x+11.66,front-1.03];
+export const upstairsSeat=[x+12.40,front-1.03];
 export const upstairsAisle=[stairEnd+.42,front-.93];
 
 export const treads = [

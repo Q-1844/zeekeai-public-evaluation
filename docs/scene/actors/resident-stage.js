@@ -1,7 +1,8 @@
+import { createFireBud } from "../objects/fire-bud.js?v=1";
 import * as THREE from "../../vendor/three/three.module.min.js";
 import { seeded, TAU } from "../math.js?v=4";
-import { EMBER_SHORE, emberBehavior, poseEmberEncounter } from "./ember-behavior.js?v=5";
-import { createEmberModel } from "./ember-model.js?v=5";
+import { EMBER_SHORE, emberBehavior, poseEmberEncounter } from "./ember-behavior.js?v=6";
+import { createEmberModel } from "./ember-model.js?v=6";
 
 import { ActionDirector } from "./action-director.js?v=2";
 import { emberActions } from "./ember-actions.js?v=2";
@@ -154,6 +155,8 @@ export class ResidentStage {
     this.behavior=behavior;
     this.model=model;
     this.shelf=makeShelf();
+    this.bud=createFireBud(EMBER_SHORE.height);
+    this.group.add(this.bud.group);
     this.shadow=createContactShadow();
     this.air=model.heatAnchor && model.heat ? makeAir(compact) : null;
     model.group.position.y=EMBER_SHORE.height+.006;
@@ -190,6 +193,7 @@ export class ResidentStage {
     this.wet=rain;
     this.model.pose(state);
     this.state=state;
+    this.bud.update(state.interaction);
     const {x,z}=state;
     const height=EMBER_SHORE.height;
     this.shadow.mesh.position.set(x,height+.010,z);
@@ -213,12 +217,13 @@ export class ResidentStage {
   observe(){
     if(!this.state)return null;
     const {x,z,yaw,state}=this.state;
-    return {id:"ember",x:x+this.group.position.x,y:EMBER_SHORE.height,z:z+this.group.position.z,yaw,state,site:"rain",wet:this.wet,capabilities:this.capabilities,encounter:this.encounter};
+    return {id:"ember",x:x+this.group.position.x,y:EMBER_SHORE.height,z:z+this.group.position.z,yaw,state,site:"rain",wet:this.wet,capabilities:this.capabilities,encounter:this.encounter,interaction:this.state.interaction??null};
   }
 
   dispose(){
     this.model.dispose();
     this.shelf.dispose();
+    this.bud.dispose();
     this.shadow.dispose();
     this.air?.dispose();
   }
