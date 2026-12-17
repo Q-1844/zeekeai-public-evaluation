@@ -21,7 +21,7 @@ import { createCampfire, fireFlicker } from "../docs/scene/campfire.js";
 import { ENVIRONMENT_KEYS, EnvironmentBlend, environmentKey } from "../docs/scene/environment.js";
 import { makeBackdrops } from "../docs/scene/environment-backdrops.js";
 import { DEFAULT_TUNING, RAIN_PRESETS, rainTuning, residentMode } from "../docs/scene/rain-tuning.js";
-import { EMBER_SHORE, emberBehavior, turnAngle } from "../docs/scene/actors/ember-behavior.js";
+import { EMBER_SHORE, emberBehavior, poseEmberEncounter, turnAngle } from "../docs/scene/actors/ember-behavior.js";
 import { createLumenBehavior } from "../docs/scene/actors/lumen/behavior.js";
 import { shoreline } from "../docs/scene/actors/lumen/ground.js";
 import { actions } from "../docs/scene/actors/lumen/actions/index.js";
@@ -29,6 +29,9 @@ import { ActionDirector } from "../docs/scene/actors/action-director.js";
 import { emberActions } from "../docs/scene/actors/ember-actions.js";
 import { lumenIntentions } from "../docs/scene/actors/lumen/intentions.js";
 import { connectResidentActions, residentActions, residentBehaviors, residentMoods } from "../docs/scene/actors/resident-api.js";
+import { ResidentEncounter } from "../docs/scene/actors/resident-encounter.js";
+import { bridgeHeight, bridgeJunction, bridgeLanding, emberShoreOffset } from "../docs/scene/actors/encounter-layout.js";
+import { poseLumenEncounter } from "../docs/scene/actors/lumen/encounter.js";
 import { FallbackWorld } from "../docs/scene/fallback-world.js";
 
 const heartLight = (x, y, z, size = 1, shape = "heart", mask) =>
@@ -198,7 +201,7 @@ for(const [id,station] of [
     .find(({behavior,beat})=>behavior.sample(beat.start+.01).site===station);
   assert(found,`${id} occurs in ${station}`);
   const {behavior,beat}=found;
-  const inputs={neighbor:[beat.at[0]+2,beat.at[1]+3]};
+  const inputs={neighbor:[beat.at[0]+1.5,beat.at[1]+2.25]};
   const start=behavior.sample(beat.start+.0001,inputs);
   const middle=behavior.sample(beat.start+beat.duration*.53,inputs);
   const end=behavior.sample(beat.start+beat.duration-.0001,inputs);
@@ -501,6 +504,94 @@ for(let t=0;t<companion.duration;t+=.1){
   }
 }
 assert(greeted,"Ember occasionally acknowledges a nearby traveler");
+
+// An ambient meeting reserves both residents at a genuine standing pause.
+// The production route must supply that pause, with both soles still on deck.
+const bridgeRoute=createLumenBehavior({...routeRegion,hasHouse:true,encounters:true});
+const bridgePause=bridgeRoute.route.find(beat=>beat.meetingStop);
+const lumenAtBridge=bridgeRoute.sample(bridgePause.start+.42);
+assert.deepEqual([lumenAtBridge.x,lumenAtBridge.z],bridgeJunction);
+assert(lumenAtBridge.meetingStop);
+const restingEmber=emberBehavior().sample(.8);
+assert(restingEmber.meetingReady);
+const pair=new Map([
+  ["lumen",{mode:"live",state:lumenAtBridge}],
+  ["ember",{mode:"live",state:restingEmber,director:new ActionDirector(emberActions)}]
+]);
+const meetings=new ResidentEncounter();
+const emberAtBridge=pair.get("ember");
+emberAtBridge.mode="hidden";
+meetings.update(.04,pair);
+assert.equal(meetings.active,null);
+emberAtBridge.mode="live";
+const hold=emberAtBridge.director.request({action:"stretch"},0);
+meetings.update(.04,pair);
+assert.equal(meetings.active,null);
+emberAtBridge.director.cancel(hold.requestId);
+meetings.update(.04,pair);
+assert(meetings.active);
+const first=meetings.active.id;
+const poses=new Set();
+const boardwalk=createLakesideHouse();
+boardwalk.group.updateMatrixWorld(true);
+const bridgeRay=new THREE.Raycaster(new THREE.Vector3(),new THREE.Vector3(0,-1,0));
+let previousBridgePose, checkedFeet=0, supportedFeet=0;
+for(let i=0;i<3000 && meetings.frame("lumen");i++){
+  const frame=meetings.frame("lumen");
+  const l=poseLumenEncounter(frame,.85);
+  const eFrame=meetings.frame("ember");
+  const e=eFrame && poseEmberEncounter(eFrame);
+  assert(shoulderReach(l,true)<.673 && shoulderReach(l,false)<.673);
+  for(const [index,foot] of l.feet.entries()){
+    bridgeRay.ray.origin.set(foot.x,3,foot.z);
+    // Short gaps between the planks are narrower than the boot sole.
+    const surface=bridgeRay.intersectObject(boardwalk.group,true)
+      .find(hit=>Math.abs(hit.point.y-bridgeHeight(foot.x,foot.z))<.04);
+    checkedFeet++;
+    if(surface){
+      supportedFeet++;
+      assert(foot.y>=surface.point.y-.026);
+    }
+    const last=previousBridgePose?.feet[index];
+    if(last && Math.abs(last.y-bridgeHeight(last.x,last.z))<.0001
+      && Math.abs(foot.y-bridgeHeight(foot.x,foot.z))<.0001) {
+      assert(Math.hypot(last.x-foot.x,last.z-foot.z)<.003,"planted boot does not skate on the bridge");
+    }
+  }
+  previousBridgePose=l;
+  if(frame.phase==="meeting"){
+    assert(eFrame?.phase==="meeting");
+    const gap=Math.hypot(l.x-e.x-emberShoreOffset[0],l.z-e.z-emberShoreOffset[1]);
+    assert(gap>1.35 && gap<2.4,"both actors share the shoreline without overlapping");
+    assert.deepEqual([l.x,l.z],bridgeLanding);
+    if(frame.beat>.83 && frame.beat<1.25)assert.equal(e.wave,0,"Ember waits for the lantern cue");
+    poses.add(l.state);
+    poses.add(e.state);
+  }
+  meetings.update(1/60,pair);
+}
+boardwalk.dispose();
+assert.equal(meetings.frame("lumen"),null);
+assert(supportedFeet / checkedFeet > .93,"the bridge supports the footprint apart from narrow plank seams");
+for(const pose of ["lantern-salute","greet-lumen","share-rain"])assert(poses.has(pose),pose);
+for(let i=0;i<500 && meetings.active;i++)meetings.update(.02,pair);
+meetings.update(.04,pair);
+assert.equal(meetings.active,null,"the same pause cannot repeatedly trigger a meeting");
+meetings.update(75,pair);
+assert.equal(meetings.active.id,first+1);
+assert.equal(meetings.active.kind,"rain");
+for(let i=0;i<600 && meetings.frame("lumen")?.phase!=="meeting";i++)meetings.update(.03,pair);
+assert.equal(meetings.frame("lumen")?.phase,"meeting");
+meetings.update(.70,pair);
+assert.equal(poseEmberEncounter(meetings.frame("ember")).state,"greet-lumen");
+emberAtBridge.mode="still";
+const pausedAt=meetings.frame("ember").time;
+for(let i=0;i<1000 && meetings.frame("lumen");i++)meetings.update(.03,pair);
+assert.equal(meetings.frame("lumen"),null);
+assert.equal(meetings.frame("ember").time,pausedAt,"a paused resident never advances");
+emberAtBridge.mode="live";
+for(let i=0;i<1000 && meetings.active;i++)meetings.update(.03,pair);
+assert.equal(meetings.frame("ember"),null,"after resuming, Ember finishes leaving the encounter");
 
 assert.deepEqual(ENVIRONMENT_KEYS, ["rain", "pines", "harbor", "aurora"]);
 assert.equal(environmentKey("missing"), "rain");

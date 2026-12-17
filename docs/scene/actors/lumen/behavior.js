@@ -1,6 +1,7 @@
 import { actions, poseLayers } from "./actions/index.js?v=8";
 import { angle, repose } from "./actions/feet.js?v=1";
 import { seeded } from "../../math.js?v=4";
+import { bridgeJunction, bridgeLanding, headingTo } from "../encounter-layout.js?v=1";
 
 import { shoreRoute } from "./shore-route.js?v=1";
 import { foyer, house, insideHouse, porch, stairBottom, stairTop,
@@ -90,8 +91,16 @@ export function createLumenBehavior(region, seed=7269) {
     level=null;
     traverse(path.reverse());
   }
+  function pauseAtBridge() {
+    turn(headingTo(bridgeJunction, bridgeLanding));
+    add("idle", 10.4, { meetingStop: true });
+  }
   function visitHome() {
-    traverse([at,...porch]);
+    if (region.encounters) {
+      traverse([at, ...porch.slice(0, 3), bridgeJunction]);
+      pauseAtBridge();
+      traverse([bridgeJunction, ...porch.slice(3)]);
+    } else traverse([at,...porch]);
     level=house.floor;
     arrive(foyer);
     pause("home-entry",["check-lantern","listen","slow-breath"]);
@@ -108,7 +117,11 @@ export function createLumenBehavior(region, seed=7269) {
     arrive(foyer);
     arrive(porch.at(-1));
     level=null;
-    traverse([...porch].reverse());
+    if (region.encounters) {
+      traverse([...porch.slice(3).reverse(), bridgeJunction]);
+      pauseAtBridge();
+      traverse([bridgeJunction, ...porch.slice(0, 3).reverse()]);
+    } else traverse([...porch].reverse());
   }
   function pauseAtChapter(chapter) {
     turn(chapter.turn);
@@ -172,7 +185,7 @@ export function createLumenBehavior(region, seed=7269) {
       if(wet>.08)capabilities.add("rain");
       if(motion.at===seat || motion.seatHeight!==undefined)capabilities.add("seat");
       if(motion.id==="rest")local.seatHeight=motion.seatHeight??region.seatHeight;
-      const closeNeighbor=!room && neighbor && Math.hypot(neighbor[0]-local.x,neighbor[1]-local.z)<14;
+      const closeNeighbor=!room && neighbor && Math.hypot(neighbor[0]-local.x,neighbor[1]-local.z)<3.4;
       if(closeNeighbor)capabilities.add("ember-nearby");
       const gaze=closeNeighbor ? Math.max(-.55,Math.min(.55,angle(local.yaw,arrival([local.x,local.z],neighbor)))):.39;
       const progress={elapsed:t,duration:motion.duration};
@@ -209,7 +222,7 @@ export function createLumenBehavior(region, seed=7269) {
       return {
         ...local,...poseLayers(layers,{time,move:local.velocity,turn:local.turn},capabilities),
         y:local.y??level??region.ground(local.x,local.z),
-        time,state:action,progress,capabilities:sensed,wet,level,inside:room!==null,room,site,
+        time,state:action,progress,meetingStop:motion.meetingStop===true,capabilities:sensed,wet,level,inside:room!==null,room,site,
         feet:onStairs ? local.feet
           : local.feet.map(foot=>({...foot,y:foot.y+(level??region.ground(foot.x,foot.z))}))
       };

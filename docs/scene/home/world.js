@@ -2,6 +2,8 @@ import * as THREE from "../../vendor/three/three.module.min.js";
 import { carpentry, woodGrain } from "./kit.js?v=2";
 import { furnish } from "./furnishings.js?v=1";
 import { house, porch, stairs, stairEnd, upstairs, doorwayZ } from "./plan.js?v=1";
+import { bridgeHeight, bridgeJunction, bridgeLanding, bridgeLength, bridgePoint, headingTo }
+  from "../actors/encounter-layout.js?v=1";
 
 function walkDeck(kit, wood, dark) {
   const { floor, x }=house;
@@ -39,11 +41,37 @@ function walkDeck(kit, wood, dark) {
       kit.box(dark,[px,-.09,pz],[.167,.61,.153],[.02,0,-.015]);
       kit.box(wood,[px,floor+.306,pz],[.102,.70,.097]);
     }
-    if(i>1) {
+    if(i>1 && i!==3) {
       const p=edge[i-1][0];
       kit.bar(wood,[p[0],floor+.69,p[1]],[a[0],floor+.69,a[1]],.081,.062);
     }
   }
+}
+
+function shoreSpur(kit, wood, dark, iron) {
+  const angle=headingTo(bridgeJunction,bridgeLanding);
+  const from=.80, end=bridgeLength+.10, count=18;
+  const step=(end-from)/count;
+  const point=(distance,side,height)=>{
+    const [x,z]=bridgePoint(distance,side);
+    return [x,bridgeHeight(x,z)+height,z];
+  };
+  for(let i=0;i<count;i++) {
+    const across=i%3===0 ? 1.70 : 1.66;
+    kit.box(wood,point(from+(i+.5)*step,0,-.042),[across,.106,step-.008],[0,angle,0]);
+  }
+  for(const side of [-.67,.67]){
+    kit.bar(dark,point(from,side,-.116),point(end,side,-.116),.106,.16);
+    for(const distance of [1.62,3.05,bridgeLength-.32]) {
+      kit.box(dark,point(distance,side,-.242),[.145,.56,.142],[0,angle,0]);
+      kit.box(iron,point(distance,side,.015),[.043,.016,.043],[0,angle,0]);
+    }
+  }
+  // A low rail on the far side leaves the silhouettes visible from the lake.
+  for(const distance of [1.92,3.25]){
+    kit.box(dark,point(distance,-.77,.224),[.089,.46,.091],[0,angle,0]);
+  }
+  kit.bar(wood,point(1.83,-.77,.45),point(3.36,-.77,.45),.062,.055);
 }
 
 function buildHouse(kit) {
@@ -70,6 +98,7 @@ function buildHouse(kit) {
   };
 
   walkDeck(kit,wood,darkerWood);
+  shoreSpur(kit,wood,darkerWood,iron);
   for (const cx of [x+.55,x+4.6,x+8.9,right-.49]){
     for(const z of [front-.38,middle,back+.41])
       box(stone,[cx,-.133,z],[.63,.52,.64],[0,.023,0]);

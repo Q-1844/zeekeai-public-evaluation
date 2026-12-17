@@ -70,6 +70,12 @@
 
 斗篷领口固定，双层布面用受限的程序形变表现惯性、褶皱和风。围巾沿斗篷外侧取样，下摆有地面与石座高度约束，提灯和伸手从前襟的开口活动。这套形变围绕当前动作设计，适合 WebGL2 与静态站点。之后增加大范围肢体动作，可为对应布面新增约束或更换布料求解器。
 
+## 短桥偶遇
+
+旅人往返小屋时会在栈道岔口短暂停留。如果余烬也在可停脚的状态，两位居民会分别走向同一处石滩，各有站位。第一次由旅人提灯招呼，余烬抬手、点头并扬起少量火星。下一次换余烬先示意，两人会转向水面静听片刻。散开后，各自走回原来的停留点再续上巡游。偶遇有冷却时间，已排队或正在播放的动作请求优先。暂停一位居民会中止双人互动，另一位自然收势返回；暂停的一位恢复活动后再返回。
+
+桥面与脚底高度共用 `encounter-layout.js`。配对与时间安排在 `resident-encounter.js`，两位居民分别复用自己的步态和转身动作。角色近景会在实际交会时轻移到两人之间。通过 `getState(id).encounter` 能查看当前配对编号、类型和阶段。只处于接近、交会或离开阶段时有值；这段时间角色会报告忙碌。实现参考了 [AI Town 的交会距离及冷却](https://github.com/a16z-infra/ai-town/blob/main/convex/constants.ts)、[Unreal Engine Smart Objects 的预留机制](https://dev.epicgames.com/documentation/en-us/unreal-engine/smart-objects-in-unreal-engine---overview) 和 [《模拟人生 4》的姿态约束](https://www.gdcvault.com/play/1021210/Concurrent-Interactions-in-The-Sims)。
+
 ## 从同页面代码调用动作
 
 现有自主巡游仍会自动选择动作。未来的 Agent 可通过同页面 ES 模块读取状态、按动作名、共用行为语义或情绪标签提交一次请求。**行为是意图，动作是角色自己的具体实现。** 旅人与余烬不共用骨骼或动画资源，也不需要为此修改雨景渲染器。暂不提供 HTTP 服务、持续情绪模拟或模型调用。
@@ -103,7 +109,7 @@ if (request.ok) console.log(request.requestId);
 | `listBehaviors()` | 共用行为词表、名称、含义 |
 | `listBehaviors(id)` | 该角色支持的行为、具体动作 ID、按最近一次感知过滤的 `eligibleHere`（尚无感知时为 null） |
 | `listActions(id)` | 动作 ID、名称、时长、情绪与行为标签、适用地点、前置条件 |
-| `getState(id)` | 可见模式、播放状态、位置、动作、行为标签、地点、雨量、可感知条件、最近一次请求 |
+| `getState(id)` | 可见模式、播放状态、位置、动作、行为标签、地点、雨量、可感知条件、偶遇阶段、最近一次请求 |
 | `request(id, {behavior, mood?})` / `request(id, {action})` / `request(id, {mood})` | 接收后返回请求 ID 和 `queued`，实际开始时记录选中的动作。拒绝时返回原因 |
 | `cancel(id, requestId)` | 取消尚未播放的请求 |
 

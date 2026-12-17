@@ -1,8 +1,10 @@
 import { clamp, seeded, TAU } from "../math.js?v=4";
 
 import { emberActions } from "./ember-actions.js?v=2";
+import { shelfHeight } from "./encounter-layout.js?v=1";
+import { encounterPulse as pulse } from "./resident-encounter.js?v=1";
 
-export const EMBER_SHORE = { height: .24, width: 2.58, depth: 1.27 };
+export const EMBER_SHORE = { height: shelfHeight, width: 2.58, depth: 1.27 };
 const FOOT_SPACING = .20;
 const smooth = t => t * t * (3 - 2 * t);
 const lerp = (a,b,t) => a + (b-a) * t;
@@ -133,7 +135,7 @@ export function emberBehavior(seed=15531) {
           const u = cursor / segment.duration;
           const standing = segment.state !== "walk" && segment.state !== "turn" && segment.state !== "rest";
           capabilities.clear();
-          const close = neighbor && Math.hypot(neighbor[0]-segment.position[0],neighbor[1]-segment.position[1])<14;
+          const close = neighbor && Math.hypot(neighbor[0]-segment.position[0],neighbor[1]-segment.position[1])<3.4;
           if(close)capabilities.add("lumen-nearby");
           const target=close ? clamp(turnAngle(segment.yaw,heading(segment.position,neighbor)),-.55,.55) : 0;
           const override = director?.select(time,{elapsed:cursor,duration:segment.duration},{site:"rain",capabilities,standing,target});
@@ -152,7 +154,10 @@ export function emberBehavior(seed=15531) {
             greetingTime=time;
             return idle(segment.position,segment.yaw,greetingTarget===null?"listen":segment.state,time,u,greetingTarget??0);
           }
-          return idle(segment.position,segment.yaw,segment.state,time,u);
+          return {
+            ...idle(segment.position,segment.yaw,segment.state,time,u),
+            meetingReady: true
+          };
         }
         cursor -= segment.duration;
       }
@@ -168,4 +173,33 @@ export function blink(time) {
 
 export function breath(time) {
   return Math.sin(time * TAU / 3.6);
+}
+
+export function poseEmberEncounter(frame) {
+  const { base, motion, end, facing, time, beat, weight, kind } = frame;
+  if (motion) {
+    const { step, u } = motion;
+    if (step.id === "settle") {
+      const next = idle(step.from, step.yaw, "idle", time, 0);
+      const fade = step.reverse ? smooth(u) : 1 - smooth(u);
+      for (const key of ["rest","gesture","stretch","headDip","headTilt","headSweep","huddle","inquisitive","sparks","sorrow","wave","bob"])
+        next[key] = (base[key] ?? 0) * fade;
+      return next;
+    }
+    if (step.id === "turn") return pivot({ position: step.from, yaw: step.yaw, next: step.toYaw }, time, u);
+    return walk({ position: step.from, target: step.to, yaw: step.yaw, steps: step.steps }, time, u);
+  }
+  const lantern = kind === "lantern";
+  const start = lantern ? 1.30 : .12;
+  const greeting = weight * pulse(beat, start, start + 3.48, .62, .96);
+  const nod = weight * pulse(beat, start + .52, start + 1.72, .32, .54);
+  const shared = weight * pulse(beat, 4.33, 8.54, .96, 1.12);
+  return {
+    ...idle(end, facing, greeting > .01 ? "greet-lumen" : shared > .01 ? "share-rain" : "idle", time, 0),
+    headSweep: -.24 * greeting + .48 * shared,
+    headDip: .19 * nod - .21 * shared,
+    headTilt: .12 * greeting + .09 * shared,
+    wave: greeting * (lantern ? .75 : .94),
+    sparks: .54 * weight * pulse(beat, start + .46, start + 2.5, .44, .86)
+  };
 }

@@ -1,11 +1,13 @@
 import * as THREE from "../../../vendor/three/three.module.min.js";
-import { createContactShadow } from "../resident-stage.js?v=5";
+import { createContactShadow } from "../resident-stage.js?v=6";
 import { ActionDirector } from "../action-director.js?v=2";
 import { lumenIntentions } from "./intentions.js?v=2";
-import { createLumenBehavior } from "./behavior.js?v=9";
+import { createLumenBehavior } from "./behavior.js?v=10";
 import { createLumenModel } from "./model.js?v=3";
 import { houseSurface } from "../../home/plan.js?v=1";
 import { cabinSurface } from "../../journey/forest-plan.js?v=1";
+import { poseLumenEncounter } from "./encounter.js?v=1";
+import { bridgeHeight } from "../encounter-layout.js?v=1";
 import { makeLanding,shoreline } from "./ground.js?v=2";
 
 function shorePosition(width,height) {
@@ -46,18 +48,22 @@ export class LumenStage {
     }
   }
 
-  update(delta,ratio,rain,water,nearby) {
+  update(delta,ratio,rain,water,nearby,encounter) {
     if(!this.resident.visible)return;
-    if(this.mode==="live")this.clock+=delta;
-    if(this.positioned&&this.clock===this.posedAt)return;
-    this.posedAt=this.clock;
+    if(this.mode==="live" && !encounter)this.clock+=delta;
+    const posedAt=encounter?.time??this.clock;
+    const sameMode=Boolean(encounter)===Boolean(this.encounter);
+    this.encounter=encounter ? {id:encounter.id,kind:encounter.kind,phase:encounter.phase} : null;
+    if(this.positioned&&posedAt===this.posedAt&&sameMode)return;
+    this.posedAt=posedAt;
     this.positioned=true;
     const other=nearby.get("ember");
     const neighbor=other&&[other.x-this.group.position.x,other.z-this.group.position.z];
-    const state=this.behavior.sample(this.clock,{rain,neighbor,director:this.director});
+    const state=encounter ? poseLumenEncounter(encounter,rain)
+      : this.behavior.sample(this.clock,{rain,neighbor,director:this.director});
     this.state=state;
     const surface=state.room==="cabin" ? cabinSurface : houseSurface;
-    const support = state.inside ? (x,z)=>surface(state,x,z) : this.clothFloor;
+    const support = encounter ? bridgeHeight : state.inside ? (x,z)=>surface(state,x,z) : this.clothFloor;
     this.model.pose(state,support);
     const body=this.shadows[0];
     const elevation = state.state==="stairs" ? surface(state,state.x,state.z) : state.y;
@@ -66,7 +72,7 @@ export class LumenStage {
     body.material.uniforms.uOpacity.value=.83;
     for(const [i,foot] of state.feet.entries()){
       const shadow=this.shadows[i+1];
-      const ground = state.state==="stairs" ? surface(state,foot.x,foot.z) : state.y;
+      const ground = encounter ? bridgeHeight(foot.x,foot.z) : state.state==="stairs" ? surface(state,foot.x,foot.z) : state.y;
       shadow.mesh.position.set(foot.x,ground+.016,foot.z+.063);
       shadow.mesh.rotation.z=foot.yaw;
       shadow.material.uniforms.uOpacity.value=.79-2.5*Math.min(.20,Math.max(0,foot.y-ground));
@@ -76,7 +82,7 @@ export class LumenStage {
   observe() {
     if(!this.state)return null;
     const {x,y,z,yaw,state,inside,room,site,wet,capabilities}=this.state;
-    return {id:"lumen",x:x+this.group.position.x,y:y+this.group.position.y,z:z+this.group.position.z,yaw,state,inside,room,site,wet,capabilities};
+    return {id:"lumen",x:x+this.group.position.x,y:y+this.group.position.y,z:z+this.group.position.z,yaw,state,inside,room,site,wet,capabilities,encounter:this.encounter};
   }
 
   dispose(){

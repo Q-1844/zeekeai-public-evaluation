@@ -110,6 +110,14 @@ export class ObserverCamera {
           desired.target.y -= .24;
         }
       }
+      const partner = mode === "lumen" ? observations.get("ember") : observations.get("lumen");
+      if (!sideView && observation.encounter?.phase === "meeting"
+          && partner?.encounter?.id === observation.encounter.id
+          && partner.encounter.phase === "meeting") {
+        const midX=(x+partner.x)*.5, midY=(y+partner.y)*.5, midZ=(z+partner.z)*.5;
+        desired.position.set(midX + (portrait ? .43 : .88), midY + 2.46, midZ + (portrait ? 8.12 : 6.45));
+        desired.target.set(midX, midY + 1.04, midZ);
+      }
       if(observation.inside && mode==="lumen"){
         // Keep the close observer outside the section face as the traveler
         // moves from the lower room to the loft.

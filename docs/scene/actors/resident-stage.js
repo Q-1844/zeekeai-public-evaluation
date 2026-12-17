@@ -1,7 +1,7 @@
 import * as THREE from "../../vendor/three/three.module.min.js";
 import { seeded, TAU } from "../math.js?v=4";
-import { EMBER_SHORE, emberBehavior } from "./ember-behavior.js?v=4";
-import { createEmberModel } from "./ember-model.js?v=4";
+import { EMBER_SHORE, emberBehavior, poseEmberEncounter } from "./ember-behavior.js?v=5";
+import { createEmberModel } from "./ember-model.js?v=5";
 
 import { ActionDirector } from "./action-director.js?v=2";
 import { emberActions } from "./ember-actions.js?v=2";
@@ -177,15 +177,16 @@ export class ResidentStage {
     if(value==="hidden")this.director.hide();
   }
 
-  update(delta,ratio,rain,water,nearby){
+  update(delta,ratio,rain,water,nearby,encounter){
     water.uEmberHeat.value=0;
     if(!this.group.visible)return;
-    if(this.mode==="live")this.clock+=delta;
+    if(this.mode==="live" && !encounter)this.clock+=delta;
     const other=nearby?.get("lumen");
     const neighbor=other && !other.inside && Math.abs(other.y-EMBER_SHORE.height)<.65
       ? [other.x-this.group.position.x,other.z-this.group.position.z] : null;
-    const state=this.behavior.sample(this.clock,this.director,neighbor);
-    this.capabilities=neighbor && Math.hypot(neighbor[0]-state.x,neighbor[1]-state.z)<14 ? ["lumen-nearby"] : [];
+    const state=encounter ? poseEmberEncounter(encounter) : this.behavior.sample(this.clock,this.director,neighbor);
+    this.encounter=encounter ? {id:encounter.id,kind:encounter.kind,phase:encounter.phase} : null;
+    this.capabilities=neighbor && Math.hypot(neighbor[0]-state.x,neighbor[1]-state.z)<3.4 ? ["lumen-nearby"] : [];
     this.wet=rain;
     this.model.pose(state);
     this.state=state;
@@ -199,7 +200,7 @@ export class ResidentStage {
     this.shelf.litAt.set(x,height,z);
     this.shelf.material.uniforms.uHeat.value=pulse;
     const {values}=this.air;
-    values.uTime.value=this.clock;
+    values.uTime.value=state.time;
     values.uRatio.value=ratio;
     values.uCrown.value.copy(this.model.heatAnchor);
     values.uSteam.value.set(x+this.group.position.x+.18,height+.02,z+this.group.position.z-.24);
@@ -212,7 +213,7 @@ export class ResidentStage {
   observe(){
     if(!this.state)return null;
     const {x,z,yaw,state}=this.state;
-    return {id:"ember",x:x+this.group.position.x,y:EMBER_SHORE.height,z:z+this.group.position.z,yaw,state,site:"rain",wet:this.wet,capabilities:this.capabilities};
+    return {id:"ember",x:x+this.group.position.x,y:EMBER_SHORE.height,z:z+this.group.position.z,yaw,state,site:"rain",wet:this.wet,capabilities:this.capabilities,encounter:this.encounter};
   }
 
   dispose(){
