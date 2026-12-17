@@ -18,9 +18,12 @@ import slowBreath from "./slow-breath.js?v=1";
 import studySky from "./study-sky.js?v=1";
 import greetEmber from "./greet-ember.js?v=1";
 
+import quietJoy from "./quiet-joy.js?v=1";
+import downcast from "./downcast.js?v=1";
+
 export const actions=new Map([
   idle,walk,stairs,turn,survey,watchWater,rest,touch,carry,lantern,shelterLantern,braceWind,listen,
-  shakeRain,raiseLantern,warmGlove,slowBreath,studySky,greetEmber
+  shakeRain,raiseLantern,warmGlove,slowBreath,studySky,greetEmber,quietJoy,downcast
 ].map(clip=>[clip.id,clip]));
 
 export function poseLayers(requests,state,capabilities) {

@@ -38,6 +38,7 @@
 | `actors/ember-behavior.js` | 可独立取样的步态、转向、停留和观察行为 |
 | `actors/ember-model.js` | 角色外观、落脚位置求解、姿态和体积火焰 |
 | `actors/inhabitants.js` | 场景居民的登记、可见性、更新和生命周期 |
+| `actors/behavior-library.js` | 两位居民共有的行为语义与情绪词表（不包含骨骼和动画） |
 | `actors/action-director.js` / `resident-api.js` | 本地动作请求、适用条件、播放状态与浏览器模块接口 |
 | `actors/resident-stage.js` | 余烬所在的石滩、接触阴影、水面暖光、火星和薄蒸汽 |
 | `actors/lumen/stage.js` | 旅人的落脚区域、接触阴影和邻居感知 |
@@ -71,27 +72,46 @@
 
 ## 从同页面代码调用动作
 
-现有自主巡游会自动选择动作。未来的 Agent 可通过同页面 ES 模块读取状态、按动作名或情绪提交一次请求。当前没有 HTTP 服务，也没有接入模型。
+现有自主巡游仍会自动选择动作。未来的 Agent 可通过同页面 ES 模块读取状态、按动作名、共用行为语义或情绪标签提交一次请求。**行为是意图，动作是角色自己的具体实现。** 旅人与余烬不共用骨骼或动画资源，也不需要为此修改雨景渲染器。暂不提供 HTTP 服务、持续情绪模拟或模型调用。
 
 ```js
-const {residentActions, residentMoods} = await import("./scene/actors/resident-api.js");
+const {residentActions, residentMoods, residentBehaviors}
+  = await import("./scene/actors/resident-api.js");
+const ids = residentActions.listResidents();
 const state = residentActions.getState("lumen");
-const catalog = residentActions.listActions("lumen");
-const request = residentActions.request("lumen", {mood: "curious"});
-// 也可以提交 {action: "raise-lantern"}，或查询 "ember"。
+const catalog = residentActions.listBehaviors("lumen");
+const request = residentActions.request("lumen", {behavior: "express-joy", mood: "happy"});
+// 同一行为，余烬会使用自己的动作。
+const emberRequest = residentActions.request("ember", {behavior: "express-joy", mood: "happy"});
+// 也可以只使用 {mood: "curious"} 或 {action: "raise-lantern"}。
 if (request.ok) console.log(request.requestId);
 ```
 
+| 共用行为 | 旅人可能的表现 | 余烬可能的表现 |
+| --- | --- | --- |
+| `observe` | 巡视、望水、举灯探雾 | 望水、探看倒影 |
+| `listen` | 驻足侧耳 | 偏头听雨 |
+| `rest` | 慢呼吸、借灯暖手 | 舒展、拢手安静停留 |
+| `shelter` | 护灯、迎风拢斗篷 | 拢手保护火苗 |
+| `express-joy` | 抬头、提灯、舒展手掌 | 舒展身体、闪动火苗或抖落火星 |
+| `express-sadness` | 垂首、收拢提灯 | 垂首、减弱火苗与眼部表情 |
+| `greet` | 向余烬抬手点头 | 向旅人抬手示意 |
+
 | 接口 | 返回 |
 | --- | --- |
-| `listActions(id)` | 动作 ID、中文名称、参考时长、情绪标签、适用地点和前置条件 |
-| `getState(id)` | 可见模式、播放状态、世界位置、当前动作、所在区域、雨量和最近一次请求的状态 |
-| `request(id, {action})` 或 `request(id, {mood})` | 接收后返回请求 ID 和 `queued`。拒绝时返回原因 |
-| `cancel(id, requestId)` | 取消尚未播放的请求，返回是否取消成功 |
+| `listResidents()` | 已连接场景中的居民 ID |
+| `listBehaviors()` | 共用行为词表、名称、含义 |
+| `listBehaviors(id)` | 该角色支持的行为、具体动作 ID、按最近一次感知过滤的 `eligibleHere`（尚无感知时为 null） |
+| `listActions(id)` | 动作 ID、名称、时长、情绪与行为标签、适用地点、前置条件 |
+| `getState(id)` | 可见模式、播放状态、位置、动作、行为标签、地点、雨量、可感知条件、最近一次请求 |
+| `request(id, {behavior, mood?})` / `request(id, {action})` / `request(id, {mood})` | 接收后返回请求 ID 和 `queued`，实际开始时记录选中的动作。拒绝时返回原因 |
+| `cancel(id, requestId)` | 取消尚未播放的请求 |
 
-请求会等到下一个适合的站立停留，再用该停留剩余的时间完成预备动作和收势。转身、走路、上下楼和坐姿继续由巡游和落脚算法负责。每位居民至多同时处理一个请求。播放状态会变为 `playing` 和 `completed`，等待超过 45 秒模拟时间会变为 `expired`。隐藏角色会取消未完成请求，暂停时计时随世界停住。WebGL2 不可用时，接口会返回未连接状态。
+`eligibleHere` 只表示地点与所需条件匹配，不保证立即开始。请求会等到下一个适合的站立停留，再用该停留剩余的时间完成动作及收势。转身、步行、上下楼、坐下与起身继续由巡游和落脚算法负责；`rest` 表示原地放松，不会自动寻找座位。每位居民至多同时处理一个请求。`playing` 表示动作正在播放，随后变为 `completed`；等待超过 45 秒模拟时间会变为 `expired`。尚未启动的问候须有邻近且可见的另一位居民；开始后固定其目标方向直到收势。隐藏角色会取消未完成请求，暂停时计时随世界停住。WebGL2 不可用时接口处于未连接状态。
 
-情绪标签用于当次动作选择。已支持平静（`calm`）、好奇（`curious`）、疲倦（`weary`）、警觉（`wary`）、活泼（`playful`）和友好（`friendly`）。支持范围以对应居民的目录为准。动作只会在符合地点和条件时入场，例如接雨需要实际下雨，向余烬招呼需要它在附近。姿态过渡参考 [Godot AnimationTree 的 OneShot](https://docs.godotengine.org/en/stable/tutorials/animation/animation_tree.html#oneshot)，地点约束参考 [Unreal Engine Smart Objects](https://dev.epicgames.com/documentation/en-us/unreal-engine/smart-objects-in-unreal-engine---overview)。
+情绪标签是当次动作选择条件，并非角色心理状态。支持平静（`calm`）、好奇（`curious`）、疲倦（`weary`）、警觉（`wary`）、活泼（`playful`）、友好（`friendly`）、高兴（`happy`）、低落（`sad`）。`behavior` 与 `mood` 同时指定时，动作必须同时满足两者，不匹配会明确拒绝。以后新增角色只需提供自己的动作目录，给适合的动作登记这些行为和情绪标签；有新动作语义时再扩充词表。现阶段没有加入情绪推断、长期记忆、对话或远程控制。
+
+行为及场景适用条件参考 [Unreal Engine Gameplay Tags](https://dev.epicgames.com/documentation/en-us/unreal-engine/using-gameplay-tags-in-unreal-engine)、[Unreal Engine Smart Objects](https://dev.epicgames.com/documentation/en-us/unreal-engine/smart-objects-in-unreal-engine---overview) 与 [Yuka 的目标评估机制](https://github.com/Mugen87/yuka/blob/master/src/goal/GoalEvaluator.js)。一次性姿态与收势参考 [Godot AnimationTree 的 OneShot](https://docs.godotengine.org/en/stable/tutorials/animation/animation_tree.html#oneshot)。本项目使用原有 Three.js 和自己的程序化动画，未加入这些引擎或第三方角色素材。
 
 ## 本地运行
 

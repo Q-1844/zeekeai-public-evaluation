@@ -1,4 +1,4 @@
-import { actions, poseLayers } from "./actions/index.js?v=7";
+import { actions, poseLayers } from "./actions/index.js?v=8";
 import { angle, repose } from "./actions/feet.js?v=1";
 import { seeded } from "../../math.js?v=4";
 
@@ -13,7 +13,7 @@ const arrival = (a,b) => Math.atan2(b[0]-a[0],b[1]-a[1]);
 const props = ["free-hand","lantern"];
 const coastalGestures = {
   camp: ["shelter-lantern", "warm-glove", "raise-lantern"],
-  dusk: ["listen", "study-sky", "slow-breath"],
+  dusk: ["listen", "study-sky", "slow-breath", "quiet-joy"],
   wind: ["brace-wind", "study-sky"],
   forest: ["listen", "raise-lantern"]
 };
@@ -81,7 +81,7 @@ export function createLumenBehavior(region, seed=7269) {
     arrive(readingSeat);
     turn(-Math.PI/2);
     add("rest",8.8+random()*2.9,{seatHeight:.42});
-    pause("cabin-loft",["warm-glove","slow-breath"]);
+    pause("cabin-loft",["warm-glove","slow-breath","downcast"]);
     arrive(loftTurn);
     arrive(top);
     climb([...cabinTreads].reverse(),-Math.PI/2,bottom,cabin.floor);
@@ -101,7 +101,7 @@ export function createLumenBehavior(region, seed=7269) {
     arrive(upstairsSeat);
     turn(-Math.PI/2);
     add("rest",8.4+random()*3.3,{seatHeight:.42});
-    pause("home-window",["slow-breath","warm-glove"]);
+    pause("home-window",["slow-breath","warm-glove","downcast"]);
     arrive(upstairsAisle);
     arrive(stairTop);
     climb([...treads].reverse(),-Math.PI/2,stairBottom,house.floor);
@@ -135,7 +135,7 @@ export function createLumenBehavior(region, seed=7269) {
     if(goal==="lookout"){
       arrive(lookout);turn(.49);pause("lookout",["check-lantern","survey","listen","greet-ember"]);
     }else if(goal==="rain"){
-      arrive(rain);turn(-.20);pause("rain",["rain-touch","shake-rain"]);
+      arrive(rain);turn(-.20);pause("rain",["rain-touch","shake-rain","quiet-joy"]);
     }else{
       arrive(seat);turn(.18);add("rest",8.6+random()*3.6);
     }
@@ -144,7 +144,7 @@ export function createLumenBehavior(region, seed=7269) {
   const endWith=startWith==="seat"?"lookout":"seat";
   for(const [i,journey] of [["rain",startWith,endWith],[endWith,"rain",startWith]].entries()){
     if(i===0)add("survey",3.2+random()*1.4);
-    else pause("home",["survey","listen","slow-breath"]);
+    else pause("home",["survey","listen","slow-breath","quiet-joy","downcast"]);
     if(region.hasHouse)visitHome();
     for (const goal of journey) {
       visit(goal);
@@ -153,6 +153,7 @@ export function createLumenBehavior(region, seed=7269) {
     arrive(home);turn(startYaw);add("idle",3.7+random()*3.8);
   }
 
+  let greetingKey, greetingTarget, greetingTime;
   return {
     duration:elapsed,route,
     sample(time,{rain:rainStrength=1,neighbor=null,director=null}={}) {
@@ -175,7 +176,8 @@ export function createLumenBehavior(region, seed=7269) {
       if(closeNeighbor)capabilities.add("ember-nearby");
       const gaze=closeNeighbor ? Math.max(-.55,Math.min(.55,angle(local.yaw,arrival([local.x,local.z],neighbor)))):.39;
       const progress={elapsed:t,duration:motion.duration};
-      const override=director?.select(time,progress,{site,capabilities,standing:!walking&&motion.id!=="rest"});
+      const sensed=[...capabilities];
+      const override=director?.select(time,progress,{site,capabilities,target:gaze,standing:!walking&&motion.id!=="rest"});
       let action=motion.id;
       const layers=[{id:"idle",t:time},{id:"carry",t:time}];
       if(override) {
@@ -183,10 +185,23 @@ export function createLumenBehavior(region, seed=7269) {
         // A started gesture returns to neutral even when rain or visibility
         // changes during playback. Context is checked at the pause boundary.
         for(const key of actions.get(override.id).requires??[])capabilities.add(key);
-        if(action!=="idle")layers.push({id:action,t:override.elapsed,duration:override.duration,target:gaze});
+        if(action!=="idle")layers.push({id:action,t:override.elapsed,duration:override.duration,target:override.target??gaze});
       }else{
+        let target=gaze;
+        if(motion.id==="greet-ember"){
+          const key=time-t;
+          if(greetingKey===undefined || Math.abs(key-greetingKey)>.001 || time<greetingTime){
+            greetingKey=key;
+            greetingTarget=closeNeighbor?gaze:null;
+          }
+          greetingTime=time;
+          if(greetingTarget!==null){
+            capabilities.add("ember-nearby");
+            target=greetingTarget;
+          }else action="survey";
+        }
         if(clip.requires?.some(key=>!capabilities.has(key)))action="survey";
-        if(action!=="idle")layers.push({id:action,t,duration:motion.duration,target:gaze});
+        if(action!=="idle")layers.push({id:action,t,duration:motion.duration,target});
       }
       if(motion.id==="walk")layers.push({id:"survey",t,duration:motion.duration,target:gaze*.66});
       const onStairs=motion.id==="stairs";
@@ -194,7 +209,7 @@ export function createLumenBehavior(region, seed=7269) {
       return {
         ...local,...poseLayers(layers,{time,move:local.velocity,turn:local.turn},capabilities),
         y:local.y??level??region.ground(local.x,local.z),
-        time,state:action,progress,wet,level,inside:room!==null,room,site,
+        time,state:action,progress,capabilities:sensed,wet,level,inside:room!==null,room,site,
         feet:onStairs ? local.feet
           : local.feet.map(foot=>({...foot,y:foot.y+(level??region.ground(foot.x,foot.z))}))
       };

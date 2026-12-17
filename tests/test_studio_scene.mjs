@@ -28,7 +28,7 @@ import { actions } from "../docs/scene/actors/lumen/actions/index.js";
 import { ActionDirector } from "../docs/scene/actors/action-director.js";
 import { emberActions } from "../docs/scene/actors/ember-actions.js";
 import { lumenIntentions } from "../docs/scene/actors/lumen/intentions.js";
-import { connectResidentActions, residentActions } from "../docs/scene/actors/resident-api.js";
+import { connectResidentActions, residentActions, residentBehaviors, residentMoods } from "../docs/scene/actors/resident-api.js";
 import { FallbackWorld } from "../docs/scene/fallback-world.js";
 
 const heartLight = (x, y, z, size = 1, shape = "heart", mask) =>
@@ -98,7 +98,8 @@ for (let frame=1; frame<=Math.ceil(traveler.duration*120); frame++) {
   }
   lastPose=pose;
 }
-for(const id of ["survey","turn","walk","rest","idle","rain-touch","shake-rain"])assert(active.has(id));
+for(const id of ["survey","turn","walk","rest","idle"])assert(active.has(id));
+assert(["rain-touch","shake-rain","quiet-joy"].some(id=>active.has(id)));
 const watcher = Array.from({length:12},(_,i)=>createLumenBehavior(shoreline,7269+i*9007))
   .find(behavior=>behavior.route.some(item=>item.id==="watch-water"));
 const watch = watcher.route.find(item => item.id === "watch-water");
@@ -191,7 +192,7 @@ assert.notDeepEqual(itinerary(expanded),itinerary(createLumenBehavior(routeRegio
 const itineraries=Array.from({length:24},(_,i)=>createLumenBehavior({...routeRegion,hasHouse:true},7269+i*9007));
 for(const [id,station] of [
   ["shelter-lantern","camp"],["brace-wind","wind"],["listen","forest"],["raise-lantern","forest"],
-  ["warm-glove","home"],["slow-breath","cabin"],["study-sky","dusk"],["greet-ember","rain"],["shake-rain","rain"]
+  ["warm-glove","home"],["slow-breath","cabin"],["study-sky","dusk"],["greet-ember","rain"],["shake-rain","rain"],["quiet-joy","dusk"],["downcast","home"]
 ]){
   const found=itineraries.flatMap(behavior=>behavior.route.filter(beat=>beat.id===id).map(beat=>({behavior,beat})))
     .find(({behavior,beat})=>behavior.sample(beat.start+.01).site===station);
@@ -218,7 +219,7 @@ const shoulderReach=(pose,right)=>{
     ? Math.hypot(.479+(pose.lanX??0)-.287,.994+(pose.lanY??0)-1.563,.303+(pose.lanZ??0)-.081)
     : Math.hypot(-.487+(pose.handX??0)+.287,.972+(pose.handY??0)-1.563,.248+(pose.handZ??0)-swing-.081);
 };
-for(const id of ["raise-lantern","shake-rain","warm-glove","greet-ember","slow-breath","study-sky"]){
+for(const id of ["raise-lantern","shake-rain","warm-glove","greet-ember","slow-breath","study-sky","quiet-joy","downcast"]){
   for(let quarter=0;quarter<=40;quarter++){
     const t=quarter/40*4, time=.5+quarter/40*2;
     const pose=traveler.sample(time,{director:{select:()=>({id,elapsed:t,duration:4})}});
@@ -265,10 +266,15 @@ assert.notEqual(selecting.select(8,pause,forestContext).id,firstGesture);
 
 let playing=true;
 const actorStub={mode:"live",director,clock:60};
-const observations=new Map([["lumen",{x:1,y:2,z:3,state:"idle",site:"forest",wet:0}]]);
+const observations=new Map([["lumen",{x:1,y:2,z:3,state:"idle",site:"forest",wet:0,capabilities:["lantern","free-hand"]}]]);
 const disconnect=connectResidentActions({actors:new Map([["lumen",actorStub]]),observations},()=>playing);
 assert(residentActions.listActions("lumen").some(action=>action.id==="warm-glove"));
+assert.deepEqual(residentActions.listResidents(),["lumen"]);
+assert.equal(residentActions.listBehaviors().length,residentBehaviors.length);
+assert.equal(residentActions.listBehaviors("lumen").length,residentBehaviors.length);
 assert.deepEqual(residentActions.getState("lumen").position,{x:1,y:2,z:3});
+assert.deepEqual(residentActions.getState("lumen").capabilities,["lantern","free-hand"]);
+assert.deepEqual(residentActions.listBehaviors("lumen").find(b=>b.id==="greet").eligibleHere,[]);
 playing=false;
 assert.equal(residentActions.request("lumen",{mood:"calm"}).reason,"paused");
 playing=true;
@@ -420,15 +426,81 @@ for (let frame = 1; frame <= 120 * 60; frame++) {
   }
   previous = pose;
 }
-for(const id of ["listen","turn","walk","rest","watch","stretch","peer-water","huddle","shake-sparks"])
+for(const id of ["listen","turn","walk","rest","watch","stretch","peer-water","huddle","shake-sparks","brighten"])
   assert(states.has(id),`Ember acts out ${id}`);
 const emberDirector=new ActionDirector(emberActions,()=>0);
-assert.equal(emberDirector.request({mood:"friendly"},0).reason,"unsupported-mood");
+assert.equal(emberDirector.request({behavior:"greet",mood:"sad"},0).reason,"unsupported-behavior");
 assert(emberDirector.request({mood:"playful"},0).ok);
 assert.equal(actor.sample(0,emberDirector).state,"stretch");
 assert(actor.sample(1.2,emberDirector).stretch>.4);
 assert.deepEqual(actor.sample(19.2),emberBehavior().sample(19.2));
 assert.notEqual(actor.duration,emberBehavior(473078).duration);
+
+// A shared world-facing vocabulary, distinct motion adapters and local
+// capability checks. Both requests may run at the same time independently.
+assert(residentMoods.includes("happy") && residentMoods.includes("sad"));
+const sharedLumen=new ActionDirector(lumenIntentions,()=>0);
+const sharedEmber=new ActionDirector(emberActions,()=>0);
+const rainContext={site:"rain",capabilities:new Set(["lantern","free-hand","ember-nearby","lumen-nearby"]),standing:true,target:.41};
+const longPause={elapsed:0,duration:6};
+for(const catalog of [sharedLumen,sharedEmber]){
+  assert.deepEqual(catalog.listBehaviors().map(b=>b.id),residentBehaviors.map(b=>b.id));
+  assert.equal(catalog.request({behavior:"missing"},0).reason,"unknown-behavior");
+  assert.equal(catalog.request({behavior:"greet",mood:"sad"},0).reason,"unsupported-behavior");
+  assert.equal(catalog.request({action:"listen",behavior:"listen"},0).reason,"invalid-intent");
+  assert(catalog.request({behavior:"express-joy",mood:"happy"},0).ok);
+}
+assert.equal(sharedLumen.select(1,longPause,rainContext).id,"quiet-joy");
+assert.equal(sharedEmber.select(1,longPause,rainContext).id,"brighten");
+for(const catalog of [sharedLumen,sharedEmber]){
+  assert.equal(catalog.status().behavior,"express-joy");
+  assert.equal(catalog.status().mood,"happy");
+  catalog.select(7,longPause,rainContext);
+  assert.equal(catalog.status().status,"completed");
+  assert(catalog.request({behavior:"greet"},7).ok);
+  const noNeighbor={...rainContext,capabilities:new Set(["lantern","free-hand"])};
+  assert.equal(catalog.select(8,longPause,noNeighbor),null);
+  const shot=catalog.select(9,longPause,rainContext);
+  assert.equal(shot.target,.41);
+  assert.equal(catalog.select(10,longPause,{...noNeighbor,target:-.5}).target,.41);
+  catalog.select(15,longPause,noNeighbor);
+  assert.equal(catalog.status().status,"completed");
+  assert(catalog.request({behavior:"express-sadness"},16).ok);
+  assert(["downcast","dim-sorrow"].includes(catalog.select(17,longPause,rainContext).id));
+}
+for(const id of ["brighten","dim-sorrow","greet-lumen"]){
+  const clip=emberActions.get(id);
+  for(const q of [0,1]){
+    assert(Object.values(clip.sample(q,.4)).every(v=>Math.abs(v)<1e-6),id+" returns to neutral");
+  }
+  for(let i=0;i<=60;i++)assert(Object.values(clip.sample(i/60,.4)).every(Number.isFinite));
+}
+assert(emberActions.get("dim-sorrow").sample(.5).sorrow>.9);
+assert(emberActions.get("brighten").sample(.5).sparks>.5);
+const hello=new ActionDirector(emberActions,()=>0);
+hello.request({behavior:"greet"},0);
+assert.notEqual(actor.sample(0,hello).state,"greet-lumen");
+const nearHello=new ActionDirector(emberActions,()=>0);
+nearHello.request({behavior:"greet"},0);
+assert.equal(actor.sample(0,nearHello,[1,1]).state,"greet-lumen");
+assert(actor.sample(1.3,nearHello,null).wave>.8);
+assert.equal(actor.sample(1.3,nearHello,null).feet.every(foot=>foot.y===0),true);
+const emberVariants=new Set();
+for(let i=0;i<12;i++){
+  const sequence=emberBehavior(15531+i*827);
+  for(let t=0;t<sequence.duration;t+=.2)emberVariants.add(sequence.sample(t).state);
+}
+for(const id of ["brighten","dim-sorrow","shake-sparks"])assert(emberVariants.has(id),id);
+assert(!emberVariants.has("greet-lumen"),"Ember does not autonomously wave to an absent traveler");
+const companion=emberBehavior();
+let greeted=false;
+for(let t=0;t<companion.duration;t+=.1){
+  if(companion.sample(t,null,[1,1]).state==="greet-lumen"){
+    assert.equal(companion.sample(t+.2,null,null).state,"greet-lumen","a started autonomous greeting finishes");
+    greeted=true;break;
+  }
+}
+assert(greeted,"Ember occasionally acknowledges a nearby traveler");
 
 assert.deepEqual(ENVIRONMENT_KEYS, ["rain", "pines", "harbor", "aurora"]);
 assert.equal(environmentKey("missing"), "rain");

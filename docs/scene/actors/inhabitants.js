@@ -1,6 +1,6 @@
 import * as THREE from "../../vendor/three/three.module.min.js";
-import { ResidentStage } from "./resident-stage.js?v=4";
-import { LumenStage } from "./lumen/stage.js?v=8";
+import { ResidentStage } from "./resident-stage.js?v=5";
+import { LumenStage } from "./lumen/stage.js?v=9";
 import { shoreline } from "./lumen/ground.js?v=2";
 import { expandShoreline, rainAt, stationAt } from "../journey/route.js?v=2";
 

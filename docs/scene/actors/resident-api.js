@@ -1,4 +1,5 @@
-export { residentMoods } from "./action-director.js?v=1";
+import { residentBehaviors } from "./behavior-library.js?v=1";
+export { residentBehaviors, residentMoods } from "./behavior-library.js?v=1";
 
 let session;
 
@@ -13,6 +14,17 @@ const resident = id => session?.inhabitants.actors.get(id);
 // Importable by same-page integrations. Return plain data, without exposing
 // scene nodes, the renderer, the actor's route or its joint targets.
 export const residentActions = Object.freeze({
+  listResidents() {
+    return session ? [...session.inhabitants.actors.keys()] : [];
+  },
+
+  listBehaviors(id) {
+    if (id === undefined) return residentBehaviors.map(behavior => ({...behavior}));
+    const seen = session?.inhabitants.observations.get(id);
+    const context = seen?.capabilities ? {site: seen.site, capabilities: new Set(seen.capabilities)} : undefined;
+    return resident(id)?.director?.listBehaviors(context) ?? [];
+  },
+
   listActions(id) {
     return resident(id)?.director?.list() ?? [];
   },
@@ -26,7 +38,9 @@ export const residentActions = Object.freeze({
       playing: actor.mode === "live" && session.isPlaying(),
       position: seen ? {x: seen.x, y: seen.y, z: seen.z} : null,
       action: seen?.state ?? null, site: seen?.site ?? null,
-      wet: seen?.wet ?? null, request: actor.director.status()
+      wet: seen?.wet ?? null, capabilities: [...(seen?.capabilities ?? [])],
+      behaviors: [...(actor.director.catalog.get(seen?.state)?.behaviors ?? [])],
+      request: actor.director.status()
     };
   },
 

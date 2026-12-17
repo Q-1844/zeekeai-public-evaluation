@@ -1,6 +1,6 @@
 import { clamp, seeded, TAU } from "../math.js?v=4";
 
-import { emberActions } from "./ember-actions.js?v=1";
+import { emberActions } from "./ember-actions.js?v=2";
 
 export const EMBER_SHORE = { height: .24, width: 2.58, depth: 1.27 };
 const FOOT_SPACING = .20;
@@ -25,10 +25,10 @@ function stepBetween(a,b,t,lift) {
   return { yaw:a.yaw+turnAngle(a.yaw,b.yaw)*glide, x: lerp(a.x,b.x,glide), z: lerp(a.z,b.z,glide), y: Math.sin(Math.PI*t) ** 2 * lift };
 }
 
-function idle(position,yaw,type,time,u) {
+function idle(position,yaw,type,time,u,target) {
   const [x,z] = position;
   const rest = type === "rest" ? smooth(clamp(Math.min(u * 4,(1-u)*5),0,1)) : 0;
-  const gesture = emberActions.get(type)?.sample(u);
+  const gesture = emberActions.get(type)?.sample(u,target);
   return {
     x,z,yaw,rest,gesture:0,move:0,bob:0,arms:0,...gesture,
     state:type,time,
@@ -104,34 +104,53 @@ export function emberBehavior(seed=15531) {
   for(const [index,tour] of [first,[...first].reverse(),[random()<.5?edge:far]].entries()){
     const gesture=homeGestures[index];
     add(gesture,emberActions.get(gesture).duration*(.92+random()*.23));
+    if(index===1)add("brighten",emberActions.get("brighten").duration*(1+random()*.13));
+    if(index===2)add("greet-lumen",4.1+random()*.5);
     for(const target of tour){
       go(target);
       face(target===far?.34:-.48);
       if(target===far) {
         add("rest",6.1+random()*4.9);
         if(index===0 || random()<.35)add("huddle",4.3+random()*.8);
+        if(index===1 && random()<.6)add("dim-sorrow",5.1+random()*.7);
       }else add(edgeGestures[edgeVisits++%edgeGestures.length],4.4+random()*1.8);
     }
     go(home);
     face(front);
   }
   const duration = segments.reduce((sum,item)=>sum+item.duration,0);
-  const context={site:"rain",capabilities:new Set(),standing:true};
+  // A greeting needs a visible neighbor in world space. Pose targets are
+  // local to this shelf; no scene or renderer objects enter the behavior.
+  const capabilities=new Set();
+  let greetingKey, greetingTarget, greetingTime;
   return {
     duration,
-    sample(time,director) {
+    sample(time,director,neighbor=null) {
       const remainder = time % duration;
       let cursor = remainder<0 ? remainder+duration : remainder;
       for (const segment of segments) {
         if (cursor < segment.duration) {
           const u = cursor / segment.duration;
           const standing = segment.state !== "walk" && segment.state !== "turn" && segment.state !== "rest";
-          const override = director?.select(time,{elapsed:cursor,duration:segment.duration},{...context,standing});
+          capabilities.clear();
+          const close = neighbor && Math.hypot(neighbor[0]-segment.position[0],neighbor[1]-segment.position[1])<14;
+          if(close)capabilities.add("lumen-nearby");
+          const target=close ? clamp(turnAngle(segment.yaw,heading(segment.position,neighbor)),-.55,.55) : 0;
+          const override = director?.select(time,{elapsed:cursor,duration:segment.duration},{site:"rain",capabilities,standing,target});
           if (segment.state === "walk") return walk(segment,time,u);
           if (segment.state === "turn") return pivot(segment,time,u);
           if (override) {
             const state = override.elapsed < override.duration ? override.id : "idle";
-            return idle(segment.position,segment.yaw,state,time,override.elapsed / override.duration);
+            return idle(segment.position,segment.yaw,state,time,override.elapsed / override.duration,override.target??target);
+          }
+          if(segment.state==="greet-lumen"){
+            const key=time-cursor;
+            if(greetingKey===undefined || Math.abs(key-greetingKey)>.001 || time<greetingTime){
+              greetingKey=key;
+              greetingTarget=close ? target : null;
+            }
+            greetingTime=time;
+            return idle(segment.position,segment.yaw,greetingTarget===null?"listen":segment.state,time,u,greetingTarget??0);
           }
           return idle(segment.position,segment.yaw,segment.state,time,u);
         }
