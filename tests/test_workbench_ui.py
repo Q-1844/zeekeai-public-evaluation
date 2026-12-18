@@ -114,7 +114,7 @@ class WorkbenchTests(unittest.TestCase):
         heart.press("End")
         expect(heart).to_have_attribute("aria-valuetext", "120%")
         expect(wide).to_have_value("59")
-        camera = page.get_by_role("combobox", name="镜头", exact=True)
+        camera = page.locator("#scene-camera")
         has_webgl = page.locator("#rain-world").get_attribute("data-renderer") == "webgl"
         if has_webgl:
             expect(camera).to_be_visible()
