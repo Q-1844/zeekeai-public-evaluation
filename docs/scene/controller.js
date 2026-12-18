@@ -1,6 +1,6 @@
-import { FallbackWorld } from "./fallback-world.js?v=12";
-import { createAtmosphereAudio } from "./audio.js?v=8";
-import { EnvironmentBlend, environmentKey } from "./environment.js?v=1";
+import { FallbackWorld } from "./fallback-world.js?v=13";
+import { createAtmosphereAudio } from "./audio.js?v=9";
+import { stations } from "./journey/route.js?v=2";
 import { clamp } from "./math.js?v=4";
 import { DEFAULT_TUNING, RAIN_PRESETS, rainTuning, residentMode } from "./rain-tuning.js?v=1";
 import { connectResidentActions } from "./actors/resident-api.js";
@@ -8,7 +8,7 @@ import { LightTransition, projectionSettings } from "./projection-mask.js?v=11";
 
 const $=id=>document.getElementById(id);
 const root=$("rain-world"),fallbackCanvas=$("rain-fallback"),motionButton=$("scene-motion"),soundButton=$("scene-sound"),focusButton=$("scene-focus");
-const effectsButton=$("scene-effects"),environmentControl=$("scene-environment");
+const effectsButton=$("scene-effects");
 const cameraControl=$("scene-camera"),cameraField=$("observer-control"),locationLabel=$("scene-location");
 const shapeControl=$("light-shape"), sizeControl=$("light-size"), messageControl=$("light-message"), fireControl=$("scene-fire");
 const sliders=[...document.querySelectorAll("[data-rain-layer]")];
@@ -74,10 +74,10 @@ async function init(){
   for(const fold of foldouts) fold.querySelector("summary").addEventListener("click",()=>{
     if(!fold.open)for(const other of foldouts)if(other!==fold)other.open=false;
   });
-  const initialEnvironment=environmentKey(read("zeeke.rain.environment"));
-  const atmosphere=new EnvironmentBlend(initialEnvironment);
-  environmentControl.value=initialEnvironment;
-  audio.setMode(initialEnvironment);
+  const savedCamera=read("zeeke.rain.camera");
+  const option=Array.from(cameraControl.options).find(option=>option.value===savedCamera);
+  cameraControl.value=option && !residentControls.some(control=>
+    control.value==="hidden" && control.dataset.resident===option.dataset.subject) ? option.value : "vista";
   let projection=projectionSettings();
   try{projection=projectionSettings(JSON.parse(read("zeeke.rain.projection")));}catch{}
   const light=new LightTransition(projection.shape);
@@ -139,7 +139,6 @@ async function init(){
     document.body.dataset.rainEffects=effects?"on":"off";
     effectsButton.setAttribute("aria-pressed",String(effects));
     motionButton.disabled=!effects;
-    environmentControl.disabled=!effects;
     for(const control of [...tuneSliders,...presets,tuneReset])control.disabled=!effects;
     for(const control of residentControls)control.disabled=!effects||root.dataset.renderer!=="webgl";
     $("resident-compat").hidden=root.dataset.renderer!=="compatibility";
@@ -166,7 +165,7 @@ async function init(){
       if(opticsOnly&&world===webgl)world.renderOptics(instant?0:delta);
       else {
         const now=performance.now();
-        world.render(time,delta,instant,light.sample(now),atmosphere.sample(now));
+        world.render(time,delta,instant,light.sample(now));
         if(world===webgl){
           renderLocation();
           if(audio.enabled)audio.setShore(webgl.journey.weights);
@@ -202,7 +201,7 @@ async function init(){
       time += Math.min(.32, elapsed);
       // A flying dialog uses the last environment texture. Its continuous
       // edge refraction only needs the lightweight window composition pass.
-      paint(false,Math.min(.12,elapsed),inFlight);
+      paint(false,Math.min(inFlight ? .12 : .32,elapsed),inFlight);
     }
     frame=requestAnimationFrame(tick);
   }
@@ -211,7 +210,6 @@ async function init(){
       if(!frame){last=0;slowFrames=0;frame=requestAnimationFrame(tick);}
     }else{
       light.select(projection.shape,performance.now(),true);
-      atmosphere.select(environmentControl.value,performance.now(),true);
       if(layoutFrame)cancelAnimationFrame(layoutFrame);
       layoutFrame=0;
       if(frame)cancelAnimationFrame(frame);
@@ -229,13 +227,6 @@ async function init(){
   const observer=new MutationObserver(sync);
   for(const id of ["count-pending","count-running"])if($(id))observer.observe($(id),{childList:true,characterData:true,subtree:true});
   if($("active-run"))observer.observe($("active-run"),{attributes:true,attributeFilter:["data-active-model","data-completed-rounds","data-total-rounds","hidden"]});
-  environmentControl.addEventListener("change",()=>{
-    const key=environmentKey(environmentControl.value);
-    atmosphere.select(key,performance.now(),!shouldDraw());
-    audio.setMode(key);
-    save("zeeke.rain.environment",key);
-    if(!shouldDraw())paint(true);
-  });
   effectsButton.addEventListener("click",()=>{
     effects=!effects;save("zeeke.rain.effects.v2",effects?"on":"off");applyEffects();resize();reconcile();
   });
@@ -260,7 +251,8 @@ async function init(){
     soundButton.setAttribute("aria-label",enabled?"关闭环境声音":"开启环境声音");
   });
   function renderCameraControl(){
-    cameraField.hidden = !focused || !effects || world !== webgl;
+    cameraField.hidden = !effects || !webgl || world !== webgl;
+    cameraControl.disabled = cameraField.hidden;
     for (const control of residentControls) {
       for (const option of cameraControl.options) {
         if(option.dataset.subject===control.dataset.resident)option.disabled=control.value==="hidden";
@@ -269,29 +261,29 @@ async function init(){
     renderLocation();
   }
   function renderLocation(){
-    const followsLumen = cameraControl.selectedOptions[0]?.dataset.subject === "lumen";
-    const followsHome = cameraControl.value.startsWith("home-");
-    const followsForest = cameraControl.value.startsWith("forest-");
-    locationLabel.hidden = cameraField.hidden || (!followsLumen && !followsHome && !followsForest);
-    if (!locationLabel.hidden && webgl?.journey.location) {
-      const resident=webgl.lumen.resident.visible ? webgl.lumen.state : null;
-      let name=followsForest ? "雾杉谷" : followsHome ? "旅人的家" : webgl.journey.location.name;
-      const room=resident?.room;
-      if ((room && followsLumen) || (room==="home" && followsHome) || (room==="cabin" && followsForest)) {
-        const building=room==="cabin" ? "木屋" : "小屋";
-        const floor=resident.state==="stairs" ? "楼梯" : resident.level>1 ? "二楼" : "一楼";
-        name=building+floor;
-        const use=resident.interaction;
-        if(use?.id==="cinema" && use.phase==="watching" && (followsLumen || cameraControl.value==="home-section"))
-          name=use.program==="ascent"?"《云上来信》":"《归航》";
-      }
-      if (locationLabel.value !== name) locationLabel.value = name;
+    const subject=cameraControl.selectedOptions[0]?.dataset.subject;
+    const followsHome=cameraControl.value.startsWith("home-");
+    const followsForest=cameraControl.value.startsWith("forest-");
+    document.body.dataset.observing=String(Boolean(subject && !cameraField.hidden));
+    locationLabel.hidden=cameraField.hidden || (!subject && !followsHome && !followsForest);
+    if(locationLabel.hidden || !webgl)return;
+    const resident=webgl.inhabitants.actors.get(subject??"lumen")?.state;
+    let name=followsForest?"雾杉谷":followsHome?"旅人的家"
+      :stations.find(station=>station.id===webgl.inhabitants.observations.get(subject)?.site)?.name??"雨幕湖岸";
+    const room=resident?.room;
+    if ((room && subject) || (room==="home" && followsHome) || (room==="cabin" && followsForest)) {
+      name=(room==="cabin"?"木屋":"小屋")+(resident.state==="stairs"?"楼梯":resident.level>1?"二楼":"一楼");
+      const use=resident.interaction;
+      if(use?.id==="cinema" && use.phase==="watching")
+        name=use.program==="ascent"?"《云上来信》":"《归航》";
     }
+    if(locationLabel.value!==name)locationLabel.value=name;
   }
   function setCamera(){
-    if (world !== webgl || !webgl) return;
-    world.setCamera(focused ? cameraControl.value : "vista", !shouldDraw());
-    if (!shouldDraw()) paint(true);
+    save("zeeke.rain.camera",cameraControl.value);
+    if(world!==webgl || !webgl)return;
+    world.setCamera(cameraControl.value,!shouldDraw());
+    if(!shouldDraw())paint(true);
     else renderLocation();
   }
   cameraControl.addEventListener("change", setCamera);
@@ -301,9 +293,7 @@ async function init(){
     focusButton.setAttribute("aria-pressed", String(value));
     $("scene-focus-label").textContent = value ? "返回工作台" : "沉浸观雨";
     if (value) window.scrollTo({top:0, behavior:"instant"});
-    else cameraControl.value = "vista";
     renderCameraControl();
-    setCamera();
     refreshOptics();
   }
   focusButton.addEventListener("click",()=>setFocus(!focused));
@@ -335,14 +325,15 @@ async function init(){
   // Keep the initial UI responsive and the fallback visible until the actual
   // GPU renderer has rendered a frame successfully.
   try{
-    const {WebGLWorld}=await import("./webgl-world.js?v=25");
+    const {WebGLWorld}=await import("./webgl-world.js?v=26");
     if(disposed)return;
     webgl=new WebGLWorld(root,compact,()=>{if(!disposed)useFallback();},()=>{
       if(!disposed && !shouldDraw() && world===webgl)paint(true);
     });
     const {w,h}=dimensions();webgl.resize(w,h);applyIntensity(webgl);webgl.setProjection(projection);webgl.setTuning(tuning);
     for(const control of residentControls)webgl.setResident(control.dataset.resident,control.value);
-    if(effects)webgl.render(time,.033,true,light.sample(performance.now()),atmosphere.sample(performance.now()));
+    webgl.setCamera(cameraControl.value,true);
+    if(effects)webgl.render(time,.033,true,light.sample(performance.now()));
     world=webgl;disconnectResidents=connectResidentActions(webgl.inhabitants,shouldDraw);fallbackCanvas.hidden=true;setBackend("webgl");
   }catch(err){console.warn("3D atmosphere could not start; using the local compatibility renderer.",err);useFallback();}
 }

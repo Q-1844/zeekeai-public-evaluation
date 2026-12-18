@@ -1,7 +1,6 @@
 import { makeRainData } from "./rain-data.js?v=8";
 import { projectedLight, heartPosition, makeCurtainData } from "./curtain-data.js?v=11";
 import { DEFAULT_TUNING } from "./rain-tuning.js?v=1";
-import { CanvasEnvironment } from "./environment-canvas.js?v=1";
 import { clamp, seeded, TAU } from "./math.js?v=4";
 import { DEFAULT_PROJECTION, LIGHT_SHAPES, lightWeights, paintTextMask, viewSetup } from "./projection-mask.js?v=11";
 
@@ -28,7 +27,7 @@ export class FallbackWorld {
     this.intensity = { heart: 1.08, wide: .59 };
     this.projection = DEFAULT_PROJECTION;
     this.tuning = DEFAULT_TUNING;
-    this.environment = new CanvasEnvironment();
+    this.rainColor = "#a5bac8";
     this.projectionWeights = lightWeights(DEFAULT_PROJECTION.shape);
     this.wide = sampleDrops(makeRainData(true), compact ? 650 : 1200);
     this.heart = sampleDrops(makeCurtainData(false), compact ? 2550 : 4850);
@@ -70,7 +69,7 @@ export class FallbackWorld {
     }
   }
 
-  render(time, delta, instant, weights = this.projectionWeights, environment = [1,0,0,0]) {
+  render(time, delta, instant, weights = this.projectionWeights) {
     const { ctx, width, height } = this;
     if (!ctx || !width || !height) return;
     const view = viewSetup(width, height);
@@ -86,7 +85,9 @@ export class FallbackWorld {
     const [floorX, floorY, scale] = project(heartPosition[0], 0, heartPosition[1]);
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = "source-over";
-    this.rainColor = this.environment.paint(ctx,width,height,project,time,environment);
+    const sky=ctx.createLinearGradient(0,0,0,height);
+    sky.addColorStop(0,"#060809");sky.addColorStop(.36,"#101418");sky.addColorStop(1,"#080c10");
+    ctx.fillStyle=sky;ctx.fillRect(0,0,width,height);
 
     ctx.save();
     ctx.translate(floorX, floorY);

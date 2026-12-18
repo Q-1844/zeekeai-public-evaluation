@@ -1,5 +1,5 @@
 import { seeded } from "./math.js?v=4";
-import { ENVIRONMENTS } from "./environment.js?v=1";
+const rainSound=[170,2400,.095];
 
 const shoreSound = [
   [100,680,.047],
@@ -13,7 +13,7 @@ const shoreSound = [
    a real field recording. The context is created only after a user gesture. */
 export function createAtmosphereAudio() {
   const Audio = window.AudioContext || window.webkitAudioContext;
-  let ctx, source, high, low, gain, wanted = false, mode = "rain", generation = 0, suspendTimer;
+  let ctx, source, high, low, gain, wanted = false, generation = 0, suspendTimer;
   const shore=[0,0,0,0];
   let lastStrike;
   const voices=new Set();
@@ -41,7 +41,7 @@ export function createAtmosphereAudio() {
   function configure() {
     if (!ctx || ctx.state === "closed") return;
     const now = ctx.currentTime;
-    const base=(ENVIRONMENTS[mode] ?? ENVIRONMENTS.rain).sound;
+    const base=rainSound;
     const original=1-shore[0]-shore[1]-shore[2]-shore[3];
     const [bass,treble,volume]=base.map((value,j)=>shore.reduce(
       (mixed,weight,i)=>mixed+weight*shoreSound[i][j],value*original));
@@ -102,5 +102,5 @@ export function createAtmosphereAudio() {
     for (let i=0;i<shore.length;i++) shore[i]=next[i];
     configure();
   }
-  return { supported:Boolean(Audio),setEnabled,setVisible,setShore,followChimes,setMode(value){mode=value;configure();},get enabled(){return wanted;} };
+  return { supported:Boolean(Audio),setEnabled,setVisible,setShore,followChimes,get enabled(){return wanted;} };
 }

@@ -21,8 +21,6 @@ import { createSky, createMist } from "../docs/scene/sky.js";
 import { WetGlass } from "../docs/scene/wet-glass.js";
 import { LIGHT_SHAPES, LIGHT_TRANSITION_MS, LightTransition, lightWeights, projectionSettings, textCoverage, viewSetup } from "../docs/scene/projection-mask.js";
 import { createCampfire, fireFlicker } from "../docs/scene/campfire.js";
-import { ENVIRONMENT_KEYS, EnvironmentBlend, environmentKey } from "../docs/scene/environment.js";
-import { makeBackdrops } from "../docs/scene/environment-backdrops.js";
 import { DEFAULT_TUNING, RAIN_PRESETS, rainTuning, residentMode } from "../docs/scene/rain-tuning.js";
 import { EMBER_SHORE, emberBehavior, poseEmberEncounter, turnAngle } from "../docs/scene/actors/ember-behavior.js";
 import { createLumenBehavior } from "../docs/scene/actors/lumen/behavior.js";
@@ -35,6 +33,8 @@ import { connectResidentActions, residentActions, residentBehaviors, residentMoo
 import { ResidentEncounter } from "../docs/scene/actors/resident-encounter.js";
 import { bridgeHeight, bridgeJunction, bridgeLanding, emberShoreOffset } from "../docs/scene/actors/encounter-layout.js";
 import { poseLumenEncounter } from "../docs/scene/actors/lumen/encounter.js";
+import { roamingSchedule } from "../docs/scene/actors/roaming-schedule.js";
+import { emberGround, emberSite } from "../docs/scene/actors/ember-trails.js";
 import { FallbackWorld } from "../docs/scene/fallback-world.js";
 
 const heartLight = (x, y, z, size = 1, shape = "heart", mask) =>
@@ -678,17 +678,42 @@ emberAtBridge.mode="live";
 for(let i=0;i<1000 && meetings.active;i++)meetings.update(.03,pair);
 assert.equal(meetings.frame("ember"),null,"after resuming, Ember finishes leaving the encounter");
 
-assert.deepEqual(ENVIRONMENT_KEYS, ["rain", "pines", "harbor", "aurora"]);
-assert.equal(environmentKey("missing"), "rain");
-const environment = new EnvironmentBlend("rain");
-environment.select("pines", 0);
-const treeMix = environment.sample(485).slice();
-assert.deepEqual(Array.from(treeMix), [.5,.5,0,0]);
-environment.select("harbor", 485);
-assert.deepEqual(environment.sample(485), treeMix);
-assert.deepEqual(Array.from(environment.sample(1455)), [0,0,1,0]);
-environment.select("aurora", 1455, true);
-assert.deepEqual(Array.from(environment.sample(1455)), [0,0,0,1]);
+// Real roaming plans use all connected areas and never reset the actor clock.
+const explored=new Set(),outings=new Set();
+for(const seed of [1,15531,45261,9876543,47589]){
+  const schedule=roamingSchedule(s=>emberBehavior(s,{roam:true}),seed,2);
+  const duration=schedule.duration;outings.add(duration);
+  let last=schedule.sample(0);
+  for(let t=1/32;t<duration;t+=1/32){
+    const state=schedule.sample(t);explored.add(emberSite(state.x));
+    assert(Math.hypot(last.x-state.x,last.z-state.z)<.1,"continuous roaming");
+    assert(Number.isFinite(emberGround(state.x,state.z)));
+    for(let i=0;i<2;i++){
+      const a=last.feet[i],b=state.feet[i];
+      if(a.y===0&&b.y===0)assert(Math.hypot(a.x-b.x,a.z-b.z)<.002,"planted foot");
+      assert(Number.isFinite(emberGround(b.x,b.z)));
+    }
+    last=state;
+  }
+  assert(schedule.sample(duration).time===duration);
+  assert(schedule.origin===duration);
+  assert.notEqual(schedule.duration,duration,"next outing is freshly planned");
+  assert(Math.hypot(schedule.sample(duration).x-last.x,schedule.sample(duration).z-last.z)<.05);
+}
+assert(explored.size===stations.length && outings.size>1);
+const variedRegion={...routeRegion,hasHouse:true,encounters:true,varyDestinations:true};
+const tour=roamingSchedule(seed=>createLumenBehavior(variedRegion,seed),7269);
+const boundary=tour.duration,oldRoute=tour.route;
+const oldPose=tour.sample(boundary-.001);
+const newPose=tour.sample(boundary);
+assert.notEqual(oldRoute,tour.route);
+assert.equal(tour.origin,boundary);
+assert(Math.hypot(oldPose.x-newPose.x,oldPose.z-newPose.z)<.06);
+liveSubjects.set("ember",resident);
+sideObserver.select("ember-side",true);
+sideObserver.update(0,liveSubjects);
+assert.equal(sideCamera.position.x,resident.x);
+assert(Math.abs(sideCamera.getWorldDirection(new THREE.Vector3()).x)<1e-9);
 
 for (const compact of [false,true]) {
   const rain=makeRainData(compact), ripples=rippleData(rain,compact);
@@ -765,11 +790,6 @@ const context=new Proxy({createRadialGradient:()=>grad,createLinearGradient:()=>
   stroke(){draws++;},fillRect(){draws++;},lineTo(x,y){assert(Number.isFinite(x)&&Number.isFinite(y));lines++;},
   ellipse(x,y,r,ry){assert([x,y,r,ry].every(Number.isFinite));}},
   {get(target,key){return key in target?target[key]:()=>{};}});
-for (const [key, count] of Object.entries({ rain: 0, pines: 3, harbor: 3, aurora: 2 })) {
-  const backdrops = makeBackdrops(key, () => ({getContext: () => context}));
-  assert.equal(backdrops.length,count);
-  assert(backdrops.every(layer => layer.z < -35 && layer.height > 0 && layer.canvas.width === 1280));
-}
 globalThis.devicePixelRatio=3;
 for(const [w,h,compact] of [[1440,850,false],[390,844,true]]){
   const canvas={getContext:()=>context},renderer=new FallbackWorld(canvas,compact);

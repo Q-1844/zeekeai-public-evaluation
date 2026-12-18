@@ -1,6 +1,6 @@
 import * as THREE from "../../vendor/three/three.module.min.js";
-import { ResidentStage } from "./resident-stage.js?v=7";
-import { LumenStage } from "./lumen/stage.js?v=11";
+import { ResidentStage } from "./resident-stage.js?v=8";
+import { LumenStage } from "./lumen/stage.js?v=12";
 import { shoreline } from "./lumen/ground.js?v=2";
 import { ResidentEncounter } from "./resident-encounter.js?v=1";
 import { emberShoreOffset } from "./encounter-layout.js?v=1";
@@ -8,7 +8,7 @@ import { expandShoreline, rainAt, stationAt } from "../journey/route.js?v=2";
 
 const shorelineResidents = [
   {id:"ember", create:compact=>new ResidentStage(compact)},
-  {id:"lumen", create:()=>new LumenStage({region:{...expandShoreline(shoreline),hasHouse:true,encounters:true,rainAt,stationAt}})}
+  {id:"lumen", create:()=>new LumenStage({region:{...expandShoreline(shoreline),hasHouse:true,encounters:true,varyDestinations:true,rainAt,stationAt}})}
 ];
 
 export class Inhabitants {

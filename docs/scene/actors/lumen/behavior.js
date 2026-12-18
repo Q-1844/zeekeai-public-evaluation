@@ -142,13 +142,17 @@ export function createLumenBehavior(region, seed=7269) {
     traverse(path);
     turn(.92);
     pause("rain-gauge",["watch-water","listen"]);
-    for (const chapter of region.chapters ?? []) {
+    const chapters=region.chapters??[];
+    const count=region.varyDestinations && chapters.length
+      ? 1+Math.floor(random()*chapters.length) : chapters.length;
+    const chosen=chapters.slice(0,count);
+    for (const chapter of chosen) {
       traverse(chapter.points,coastBeat*(chapter.id==="wind"?1.07:1));
       pauseAtChapter(chapter,true);
       if(chapter.id==="forest")visitCabin();
     }
     const returnStop=pick([null,"dusk","wind"]);
-    for (const chapter of [...(region.chapters ?? [])].reverse()) {
+    for (const chapter of chosen.slice().reverse()) {
       if(chapter.id===returnStop)pauseAtChapter(chapter);
       traverse(chapter.points.slice().reverse(),coastBeat);
     }
@@ -168,19 +172,22 @@ export function createLumenBehavior(region, seed=7269) {
   for(const [i,journey] of [["rain",startWith,endWith],[endWith,"rain",startWith]].entries()){
     if(i===0)add("survey",3.2+random()*1.4);
     else pause("home",["survey","listen","slow-breath","quiet-joy","downcast"]);
-    if(region.hasHouse)visitHome();
+    const homeFirst=!region.varyDestinations || i===0 && random()<.54;
+    if(region.hasHouse && homeFirst)visitHome();
     for (const goal of journey) {
       visit(goal);
       if (goal === "rain" && region.trail?.length) explore();
     }
-    arrive(home);turn(startYaw);add("idle",3.7+random()*3.8);
+    arrive(home);
+    if(region.hasHouse && !homeFirst && (i===1 || random()<.65)){visitHome();arrive(home);}
+    turn(startYaw);add("idle",3.7+random()*3.8);
   }
 
   let greetingKey, greetingTarget, greetingTime;
   return {
     duration:elapsed,route,
-    sample(time,{rain:rainStrength=1,neighbor=null,director=null}={}) {
-      const remainder=time%elapsed;
+    sample(time,{rain:rainStrength=1,neighbor=null,director=null}={},origin=0,cycle=Math.floor(time/elapsed)) {
+      const remainder=(time-origin)%elapsed;
       const now=remainder<0?remainder+elapsed:remainder;
       const motion=route.find(item=>now<item.start+item.duration)??route[0];
       const t=now-motion.start;
@@ -230,7 +237,7 @@ export function createLumenBehavior(region, seed=7269) {
       const onStairs=motion.id==="stairs";
       const level=motion.level;
       const pose=poseLayers(layers,{time,move:local.velocity,turn:local.turn},capabilities);
-      const interaction=motion.item ? useObject(motion,t,Math.floor(time/elapsed),pose) : null;
+      const interaction=motion.item ? useObject(motion,t,cycle,pose) : null;
       return {
         ...local,...pose,interaction,
         y:local.y??level??region.ground(local.x,local.z),

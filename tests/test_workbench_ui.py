@@ -115,13 +115,17 @@ class WorkbenchTests(unittest.TestCase):
         expect(heart).to_have_attribute("aria-valuetext", "120%")
         expect(wide).to_have_value("59")
         camera = page.get_by_role("combobox", name="镜头", exact=True)
-        expect(camera).not_to_be_visible()
+        has_webgl = page.locator("#rain-world").get_attribute("data-renderer") == "webgl"
+        if has_webgl:
+            expect(camera).to_be_visible()
+            camera.select_option("lumen-side")
+        else:
+            expect(camera).not_to_be_visible()
         page.locator("#scene-focus").click()
         expect(page.locator("body")).to_have_class(re.compile("rain-focus"))
-        if require_webgl:
+        if has_webgl:
             expect(camera).to_be_visible()
-            expect(camera).to_have_value("vista")
-            camera.select_option("lumen-side")
+            expect(camera).to_have_value("lumen-side")
             expect(camera).to_have_value("lumen-side")
             expect(page.locator("#scene-location")).to_have_text("雨幕湖岸")
             page.locator("#scene-tuning summary").click()
@@ -140,9 +144,10 @@ class WorkbenchTests(unittest.TestCase):
             ember_control = page.get_by_role("combobox", name="余烬")
             ember_control.select_option("hidden")
             expect(camera).to_have_value("vista")
-            expect(camera.locator('option[value="ember"]:disabled')).to_have_count(1)
+            expect(camera.locator('option[data-subject="ember"]:disabled')).to_have_count(2)
             ember_control.select_option("live")
             page.locator("#scene-tuning summary").click()
+            camera.select_option("ember-side")
         elif page.locator("#rain-world").get_attribute("data-renderer") == "compatibility":
             expect(camera).not_to_be_visible()
         wide.press("Home")
@@ -155,7 +160,11 @@ class WorkbenchTests(unittest.TestCase):
             self.assertNotEqual(first, second, "animated rain must render different frames")
         page.locator("#scene-focus").click()
         expect(page.locator("body")).not_to_have_class(re.compile("rain-focus"))
-        expect(camera).not_to_be_visible()
+        if has_webgl:
+            expect(camera).to_be_visible()
+            expect(camera).to_have_value("ember-side")
+        else:
+            expect(camera).not_to_be_visible()
         page.reload(wait_until="domcontentloaded")
         expect(page.locator("#rain-world")).to_have_attribute("data-renderer", "webgl" if require_webgl else re.compile("^(webgl|compatibility)$"), timeout=45000)
         expect(heart).to_have_value("120")
@@ -164,11 +173,9 @@ class WorkbenchTests(unittest.TestCase):
         expect(heart).to_have_value("120")
         expect(page.locator("[data-scene-mode]")).to_have_count(0)
         expect(page.locator("#scene-glass")).to_have_count(0)
-        environment = page.get_by_role("combobox", name="环境", exact=True)
-        expect(environment).to_have_value("rain")
-        for place in ("pines", "aurora", "harbor"):
-            environment.select_option(place)
-            expect(environment).to_have_value(place)
+        expect(page.locator("#scene-environment")).to_have_count(0)
+        if has_webgl:
+            expect(camera).to_have_value("ember-side")
         expect(heart).to_have_value("120")
         expect(wide).to_have_value("120")
         projector = page.locator(".weather-light summary")
@@ -197,8 +204,6 @@ class WorkbenchTests(unittest.TestCase):
         expect(size).to_have_value("180")
         expect(message).to_have_value("今夜有雨")
         expect(fire).to_be_checked()
-        expect(environment).to_have_value("harbor")
-        environment.select_option("rain")
         fire.uncheck()
         shape.select_option("heart")
         projector.click()
@@ -246,7 +251,7 @@ class WorkbenchTests(unittest.TestCase):
         expect(page.locator("#rain-world")).to_be_hidden()
         expect(heart).to_be_disabled()
         expect(wide).to_be_disabled()
-        expect(environment).to_be_disabled()
+        expect(camera).to_be_disabled()
         page.locator("#scene-effects").click()
         expect(page.locator("#rain-world")).to_be_visible()
         queue_button = page.locator('.nav-item[data-station="queue"]')

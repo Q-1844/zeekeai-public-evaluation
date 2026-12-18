@@ -3,7 +3,8 @@ import * as THREE from "../vendor/three/three.module.min.js";
 const follow = {
   lumen: { sideways: 2.15, height: 2.85, distance: 6.9, aim: 1.13, fov: 39, resident: "lumen" },
   ember: { sideways: -1.72, height: 2.49, distance: 6.4, aim: 1.24, fov: 38, resident: "ember" },
-  "lumen-side": { sideways: 0, height: 3.61, distance: 12.95, aim: 1.78, fov: 38, resident: "lumen", sideView: true }
+  "ember-side": { sideways: 0, height: 3.18, distance: 11.6, aim: 1.28, fov: 38, resident: "ember", sideView: true },
+  "lumen-side": { sideways: 0, height: 3.61, distance: 12.95, aim: 1.50, fov: 38, resident: "lumen", sideView: true }
 };
 
 function shot() {
@@ -117,7 +118,7 @@ export class ObserverCamera {
         desired.position.x=x+(portrait?1.05:1.43);
         if(portrait)desired.position.z=z+Math.max(8.46,3.87/this.aspect);
       }
-      const partner = mode === "lumen" ? observations.get("ember") : observations.get("lumen");
+      const partner = observation.id === "lumen" || mode==="lumen" ? observations.get("ember") : observations.get("lumen");
       if (!sideView && observation.encounter?.phase === "meeting"
           && partner?.encounter?.id === observation.encounter.id
           && partner.encounter.phase === "meeting") {
@@ -153,7 +154,7 @@ export class ObserverCamera {
     const pose = this.tracking;
     pose.position.lerp(desired.position, 1 - Math.exp(-delta * 2.0));
     pose.target.lerp(desired.target, 1 - Math.exp(-delta * 3.1));
-    if (mode === "lumen-side") pose.target.x=pose.position.x;
+    if (follow[mode]?.sideView) pose.target.x=pose.position.x;
     pose.fov = desired.fov;
     const duration = mode === "vista" ? 2.6 : 2.8;
     this.elapsed = Math.min(duration, this.elapsed + delta);

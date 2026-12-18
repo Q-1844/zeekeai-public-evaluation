@@ -7,15 +7,14 @@ import { heartPosition } from "./curtain-data.js?v=11";
 import { WetGlass } from "./wet-glass.js?v=11";
 import { PanelOptics } from "./panel-optics.js?v=8";
 import { clamp } from "./math.js?v=5";
-import { Inhabitants } from "./actors/inhabitants.js?v=11";
-import { ObserverCamera } from "./observer-camera.js?v=6";
+import { Inhabitants } from "./actors/inhabitants.js?v=12";
+import { ObserverCamera } from "./observer-camera.js?v=7";
 import { DEFAULT_TUNING } from "./rain-tuning.js?v=1";
 import { cabin, forestX } from "./journey/forest-plan.js?v=1";
 import { house } from "./home/plan.js?v=2";
 import { createLakesideHouse } from "./home/world.js?v=4";
 import { JourneyWorld } from "./journey/world.js?v=4";
 import { rainEdge } from "./journey/route.js?v=2";
-import { EnvironmentWorld } from "./environment-world.js?v=1";
 import { createCampfire, fireFlicker } from "./campfire.js?v=10";
 import { DEFAULT_PROJECTION, lightWeights, paintTextMask, viewSetup } from "./projection-mask.js?v=11";
 
@@ -48,7 +47,6 @@ export class WebGLWorld {
     this.water = createWater(compact, halfFloat);
     this.glass = new WetGlass(compact, halfFloat);
     this.sky = createSky();
-    this.environment = new EnvironmentWorld();
     this.optics = new PanelOptics(this.glass.target.texture);
     this.glass.scene.add(this.optics.mesh);
     this.wide = this.makeWide();
@@ -67,7 +65,7 @@ export class WebGLWorld {
     this.mask.generateMipmaps = false;
     this.mask.minFilter = THREE.LinearFilter;
     this.heart.rain.material.uniforms.uLightMask.value = this.mask;
-    this.scene.add(this.sky.mesh, this.water.mesh, this.wide.group, this.heart.group, this.fire.group, this.environment.group, this.inhabitants.group);
+    this.scene.add(this.sky.mesh, this.water.mesh, this.wide.group, this.heart.group, this.fire.group, this.inhabitants.group);
     this.setProjection(DEFAULT_PROJECTION);
     this.setTuning(DEFAULT_TUNING);
     this.sky.material.uniforms.uCurtain.value = .80;
@@ -104,7 +102,6 @@ export class WebGLWorld {
 
   resize(width, height) {
     this.viewport = { width, height };
-    this.environment.setPortrait(width < height);
     this.inhabitants.resize(width,height);
     const shore = this.lumen.group.position.x;
     const z = this.lumen.group.position.z+house.front;
@@ -172,16 +169,16 @@ export class WebGLWorld {
     }
   }
 
-  render(time, delta = .033, instant = false, weights = this.projectionWeights, environment = [1, 0, 0, 0]) {
+  render(time, delta = .033, instant = false, weights = this.projectionWeights) {
     const sky = this.sky.material.uniforms;
     sky.uTime.value = time;
-    this.environment.mix(environment, sky, this.water.material.uniforms,
-      this.wide.rain.material.uniforms, this.glass.material.uniforms);
     this.heart.rain.material.uniforms.uLightWeights.value = weights;
     this.wide.rain.material.uniforms.uQuietWindow.value =
       Math.min(.74,.41 + (this.tuning.contrast - 1) * .38) * Math.min(1,this.intensity.heart);
     const water = this.water.material.uniforms;
-    this.inhabitants.update(instant ? 0 : delta,this.renderer.getPixelRatio(),this.intensity.wide,water);
+    const actorDelta=instant?0:delta;
+    const substeps=Math.max(1,Math.ceil(actorDelta/.085));
+    for(let i=0;i<substeps;i++)this.inhabitants.update(actorDelta/substeps,this.renderer.getPixelRatio(),this.intensity.wide,water);
     const observations = this.inhabitants.observations;
     this.observer.update(instant ? 0 : delta,observations);
     const shore = this.lumen.group.position.x;
@@ -225,7 +222,7 @@ export class WebGLWorld {
       }
     }
     this.optics.update(this.viewport, this.glass.target);
-    this.glass.render(this.renderer, this.scene, this.camera, instant ? 0 : delta, 1.04 * moisture);
+    this.glass.render(this.renderer, this.scene, this.camera, instant ? 0 : Math.min(.12,delta), 1.04 * moisture);
   }
 
   renderOptics(delta = 0) {
@@ -245,7 +242,6 @@ export class WebGLWorld {
     this.mask.dispose();
     this.water.dispose();
     this.sky.dispose();
-    this.environment.dispose();
     this.optics.dispose();
     this.glass.dispose();
     this.renderer.dispose();

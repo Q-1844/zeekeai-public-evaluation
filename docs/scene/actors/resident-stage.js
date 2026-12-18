@@ -1,8 +1,10 @@
+import { roamingSchedule } from "./roaming-schedule.js?v=1";
+import { emberGround, emberSite, emberWet } from "./ember-trails.js?v=1";
 import { createFireBud } from "../objects/fire-bud.js?v=1";
 import * as THREE from "../../vendor/three/three.module.min.js";
 import { seeded, TAU } from "../math.js?v=4";
-import { EMBER_SHORE, emberBehavior, poseEmberEncounter } from "./ember-behavior.js?v=6";
-import { createEmberModel } from "./ember-model.js?v=6";
+import { EMBER_SHORE, emberBehavior, poseEmberEncounter } from "./ember-behavior.js?v=7";
+import { createEmberModel } from "./ember-model.js?v=7";
 
 import { ActionDirector } from "./action-director.js?v=2";
 import { emberActions } from "./ember-actions.js?v=2";
@@ -150,7 +152,7 @@ function makeAir(compact) {
 // exposing group, pose(state) and dispose(), with optional heat emission. Placement,
 // water light and atmospheric particles stay with the scene.
 export class ResidentStage {
-  constructor(compact,{behavior=emberBehavior(Math.random()*2**32),model=createEmberModel()}={}) {
+  constructor(compact,{behavior=roamingSchedule(seed=>emberBehavior(seed,{roam:true}),Math.random()*2**32,2),model=createEmberModel()}={}) {
     this.group=new THREE.Group();
     this.behavior=behavior;
     this.model=model;
@@ -165,7 +167,7 @@ export class ResidentStage {
     this.clock=0;
     this.director=new ActionDirector(emberActions);
     this.mode="hidden";
-    this.group.visible=false;
+    this.setMode("hidden");
   }
 
   resize(width,height){
@@ -176,13 +178,20 @@ export class ResidentStage {
 
   setMode(value){
     this.mode=value;
-    this.group.visible=value!=="hidden";
-    if(value==="hidden")this.director.hide();
+    const visible=value!=="hidden";
+    this.model.group.visible=visible;
+    this.shadow.mesh.visible=visible;
+    if(this.air)this.air.mesh.visible=visible;
+    if(!visible){
+      this.director.hide();
+      this.bud.update(null);
+      this.shelf.material.uniforms.uHeat.value=0;
+    }
   }
 
   update(delta,ratio,rain,water,nearby,encounter){
     water.uEmberHeat.value=0;
-    if(!this.group.visible)return;
+    if(this.mode==="hidden")return;
     if(this.mode==="live" && !encounter)this.clock+=delta;
     const other=nearby?.get("lumen");
     const neighbor=other && !other.inside && Math.abs(other.y-EMBER_SHORE.height)<.65
@@ -190,12 +199,13 @@ export class ResidentStage {
     const state=encounter ? poseEmberEncounter(encounter) : this.behavior.sample(this.clock,this.director,neighbor);
     this.encounter=encounter ? {id:encounter.id,kind:encounter.kind,phase:encounter.phase} : null;
     this.capabilities=neighbor && Math.hypot(neighbor[0]-state.x,neighbor[1]-state.z)<3.4 ? ["lumen-nearby"] : [];
-    this.wet=rain;
-    this.model.pose(state);
-    this.state=state;
+    this.wet=rain*emberWet(state.x);
+    const height=emberGround(state.x,state.z);
+    this.model.group.position.y=height+.006;
+    this.model.pose({...state,feet:state.feet.map(foot=>({...foot,y:foot.y+emberGround(foot.x,foot.z)-height}))});
+    this.state={...state,y:height};
     this.bud.update(state.interaction);
     const {x,z}=state;
-    const height=EMBER_SHORE.height;
     this.shadow.mesh.position.set(x,height+.010,z);
     this.shadow.mesh.rotation.z=state.yaw;
     this.shadow.material.uniforms.uOpacity.value=.82+state.rest*.11;
@@ -208,7 +218,7 @@ export class ResidentStage {
     values.uRatio.value=ratio;
     values.uCrown.value.copy(this.model.heatAnchor);
     values.uSteam.value.set(x+this.group.position.x+.18,height+.02,z+this.group.position.z-.24);
-    values.uWet.value=rain;
+    values.uWet.value=this.wet;
     values.uPulse.value=Math.max(state.gesture,state.sparks??0);
     water.uEmberPoint.value.set(x+this.group.position.x,z+this.group.position.z);
     water.uEmberHeat.value=pulse;
@@ -217,7 +227,7 @@ export class ResidentStage {
   observe(){
     if(!this.state)return null;
     const {x,z,yaw,state}=this.state;
-    return {id:"ember",x:x+this.group.position.x,y:EMBER_SHORE.height,z:z+this.group.position.z,yaw,state,site:"rain",wet:this.wet,capabilities:this.capabilities,encounter:this.encounter,interaction:this.state.interaction??null};
+    return {id:"ember",x:x+this.group.position.x,y:this.state.y,z:z+this.group.position.z,yaw,state,site:emberSite(x),wet:this.wet,capabilities:this.capabilities,encounter:this.encounter,interaction:this.state.interaction??null};
   }
 
   dispose(){

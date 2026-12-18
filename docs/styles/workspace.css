@@ -64,8 +64,9 @@ body[data-running=true] .scene-status i { background: #e4cda0; }
 .weather-controls { --glass-tint: #0c12177d; grid-area: 2 / 2; align-self: end; justify-self: center; width: min(100%,332px); margin-bottom: 15px; padding: 12px 13px 8px; }
 .environment-control { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-bottom: 1px solid #a8bdb92c; padding-bottom: 6px; margin-bottom: 8px; color: #afbfbe; font-size: 12px; }
 .environment-control select { font-size: 13px; min-height: 29px; color: #e1eceb; border: 1px solid #82999442; border-radius: 3px; background: #101719; padding: 2px 6px 2px 8px; }
-.observer-control { padding-top: 1px; }
-.scene-location { margin-inline-start: auto; color: #bfcac4; white-space: nowrap; font-size: 11px; }
+.observer-control { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 5px 12px; padding-top: 1px; }
+.observer-control select { width: 100%; min-width: 0; }
+.scene-location { grid-column: 2; text-align: right; overflow: hidden; text-overflow: ellipsis; color: #bfcac4; white-space: nowrap; font-size: 11px; }
 @media (pointer: coarse) { .environment-control select { font-size: 16px; } }
 .scene-folds { position: relative; display: flex; align-items: start; gap: 19px; border-top: 1px solid #a8bdb92c; }
 :is(.weather-light,.scene-tuning) { min-width: 0; color: #d4e0e0; }
@@ -230,6 +231,7 @@ body[data-rain-effects=off] .window-frame { display: none; }
   .floating-layout { grid-template-columns: minmax(0,1fr); grid-template-rows: auto; gap: 14px; }
   .welcome,.weather-controls,.experiment-card,.research-log { grid-area: auto; }
   .welcome { order: -2; padding: 39px 0 2px 4px; }
+  body[data-observing="true"]:not(.rain-focus) .welcome { padding-bottom: clamp(92px, 31svh, 270px); }
   .weather-controls { order: -1; margin-bottom: 5px; }
   .welcome-meta { margin-top: 15px; }
   .header-actions { gap: 0; }

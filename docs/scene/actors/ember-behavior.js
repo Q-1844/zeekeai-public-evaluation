@@ -1,5 +1,7 @@
 import { clamp, seeded, TAU } from "../math.js?v=4";
 
+import { shoreRoute } from "./lumen/shore-route.js?v=1";
+import { emberExcursion, emberSite, shelfHome } from "./ember-trails.js?v=1";
 import { warmBud } from "../objects/interactions.js?v=1";
 import { emberActions } from "./ember-actions.js?v=2";
 import { shelfHeight } from "./encounter-layout.js?v=1";
@@ -40,13 +42,17 @@ function idle(position,yaw,type,time,u,target) {
 }
 
 function walk(segment,time,u) {
-  const { position, target, yaw, steps } = segment;
+  const { position, target, yaw, steps, track } = segment;
   const travel = u * steps;
   const index = Math.min(steps-1,Math.floor(travel));
   const t = travel - index;
   const stride = n => clamp((n+1)/(steps-1),0,1);
   const anchor = (n,side) => {
     const progress = stride(n);
+    if(track){
+      const {point, yaw:heading}=track.frame(progress);
+      return stance(...point,heading,side);
+    }
     return stance(lerp(position[0],target[0],progress),lerp(position[1],target[1],progress),yaw,side);
   };
   const feet = [-1,1].map((side,i) => i === index % 2
@@ -56,10 +62,11 @@ function walk(segment,time,u) {
   const to = (stride(index) + stride(index-1)) * .5;
   const pace = index === 0 ? t*t : index === steps-1 ? 1-(1-t)**2 : t;
   const advance = lerp(from,to,pace);
-  const x = lerp(position[0],target[0],advance), z = lerp(position[1],target[1],advance);
+  const frame=track?.frame(advance);
+  const [x,z]=frame?.point ?? [lerp(position[0],target[0],advance),lerp(position[1],target[1],advance)];
   const move = smooth(clamp(Math.min(u * 7,(1-u)*8),0,1));
   return {
-    x,z,yaw,feet,move,state:"walk",time,rest:0,gesture:0,
+    x,z,yaw:frame?.yaw??yaw,feet,move,state:"walk",time,rest:0,gesture:0,
     bob: -(Math.sin(Math.PI*t)**2) * .044 * move,
     arms: Math.cos(travel * Math.PI) * .49 * move
   };
@@ -81,11 +88,11 @@ function pivot(segment,time,u) {
   };
 }
 
-// Waypoints all fit inside the exposed rock. Turns happen in place with two
-// short steps; longer pauses give the flame time to settle before moving on.
-export function emberBehavior(seed=15531) {
+// Shelf activities and longer shore excursions use the same planted-foot
+// gait. Turns take two short steps; pauses let the flame settle.
+export function emberBehavior(seed=15531,{roam=false}={}) {
   const random=seeded(seed);
-  const home=[-.52,.30],far=[1.44,-.35],edge=[-1.49,-.51],front=-.33;
+  const home=shelfHome,far=[1.44,-.35],edge=[-1.49,-.51],front=-.33;
   let position=home,yaw=front;
   const segments=[];
   const add=(state,duration,values={})=>segments.push({state,duration,position,yaw,...values});
@@ -100,26 +107,65 @@ export function emberBehavior(seed=15531) {
     add("walk",steps*(.49+random()*.12),{target,steps});
     position=target;
   }
-  const first=random()<.5?[far,edge]:[edge,far];
-  const homeGestures = random()<.5 ? ["shake-sparks","stretch","listen"] : ["listen","shake-sparks","stretch"];
-  const edgeGestures = random()<.5 ? ["peer-water","watch"] : ["watch","peer-water"];
-  let edgeVisits=0;
-  for(const [index,tour] of [first,[...first].reverse(),[random()<.5?edge:far]].entries()){
-    const gesture=homeGestures[index];
-    add(gesture,emberActions.get(gesture).duration*(.92+random()*.23));
-    if(index===1)add("brighten",emberActions.get("brighten").duration*(1+random()*.13));
-    if(index===2)add("greet-lumen",4.1+random()*.5);
-    for(const target of tour){
-      go(target);
-      face(target===far?.34:-.48);
-      if(target===far) {
-        add("rest",6.1+random()*4.9,{bud:index!==1});
-        if(index===0 || random()<.35)add("huddle",4.3+random()*.8);
-        if(index===1 && random()<.6)add("dim-sorrow",5.1+random()*.7);
-      }else add(edgeGestures[edgeVisits++%edgeGestures.length],4.4+random()*1.8);
+  function follow(points,surface){
+    // Avoid rounding the bridge and dock corners into the water.
+    if(surface==="bridge"){
+      for(const to of points.slice(1))go(to);
+      return;
     }
-    go(home);
+    const track=shoreRoute(points);
+    face(track.frame(0).yaw);
+    const steps=Math.max(3,Math.ceil(track.length/.37)+1);
+    const target=points.at(-1);
+    add("walk",steps*(.49+random()*.08),{target,steps,track});
+    position=target;yaw=track.frame(1).yaw;
+  }
+  function excursion(){
+    const end=[1,2,3,4,4][Math.floor(random()*5)];
+    const route=emberExcursion(end);
+    for(const leg of route){
+      follow(leg.points,leg.surface);
+      if(!leg.stop)continue;
+      face(leg.stop==="camp"?2.65:.24);
+      const choices=leg.stop==="rain"?["listen","watch","shake-sparks"]
+        :leg.stop==="camp"?["brighten","huddle","rest"]
+        :leg.stop==="wind"?["stretch","huddle","listen"]
+        :["peer-water","watch","rest"];
+      const gesture=choices[Math.floor(random()*choices.length)];
+      add(gesture,(emberActions.get(gesture)?.duration??7.3)+random()*2.8);
+    }
+    for(const leg of route.slice().reverse())follow(leg.points.slice().reverse(),leg.surface);
     face(front);
+  }
+  if(roam){
+    add("listen",1.7+random()*1.8);
+    excursion();
+    go(far);face(.34);
+    add("rest",6.8+random()*4,{bud:true});
+    go(home);face(front);add("stretch",3.9);
+    add("listen",5+random()*6);
+  }else{
+    const first=random()<.5?[far,edge]:[edge,far];
+    const homeGestures = random()<.5 ? ["shake-sparks","stretch","listen"] : ["listen","shake-sparks","stretch"];
+    const edgeGestures = random()<.5 ? ["peer-water","watch"] : ["watch","peer-water"];
+    let edgeVisits=0;
+    for(const [index,tour] of [first,[...first].reverse(),[random()<.5?edge:far]].entries()){
+      const gesture=homeGestures[index];
+      add(gesture,emberActions.get(gesture).duration*(.92+random()*.23));
+      if(index===1)add("brighten",emberActions.get("brighten").duration*(1+random()*.13));
+      if(index===2)add("greet-lumen",4.1+random()*.5);
+      for(const target of tour){
+        go(target);
+        face(target===far?.34:-.48);
+        if(target===far) {
+          add("rest",6.1+random()*4.9,{bud:index!==1});
+          if(index===0 || random()<.35)add("huddle",4.3+random()*.8);
+          if(index===1 && random()<.6)add("dim-sorrow",5.1+random()*.7);
+        }else add(edgeGestures[edgeVisits++%edgeGestures.length],4.4+random()*1.8);
+      }
+      go(home);
+      face(front);
+    }
   }
   const duration = segments.reduce((sum,item)=>sum+item.duration,0);
   // A greeting needs a visible neighbor in world space. Pose targets are
@@ -127,9 +173,9 @@ export function emberBehavior(seed=15531) {
   const capabilities=new Set();
   let greetingKey, greetingTarget, greetingTime;
   return {
-    duration,
-    sample(time,director,neighbor=null) {
-      const remainder = time % duration;
+    duration, route:segments,
+    sample(time,director,neighbor=null,origin=0) {
+      const remainder = (time-origin) % duration;
       let cursor = remainder<0 ? remainder+duration : remainder;
       for (const segment of segments) {
         if (cursor < segment.duration) {
@@ -139,7 +185,8 @@ export function emberBehavior(seed=15531) {
           const close = neighbor && Math.hypot(neighbor[0]-segment.position[0],neighbor[1]-segment.position[1])<3.4;
           if(close)capabilities.add("lumen-nearby");
           const target=close ? clamp(turnAngle(segment.yaw,heading(segment.position,neighbor)),-.55,.55) : 0;
-          const override = director?.select(time,{elapsed:cursor,duration:segment.duration},{site:"rain",capabilities,standing,target});
+          const site=roam?emberSite(segment.position[0]):"rain";
+          const override = director?.select(time,{elapsed:cursor,duration:segment.duration},{site,capabilities,standing,target});
           if (segment.state === "walk") return walk(segment,time,u);
           if (segment.state === "turn") return pivot(segment,time,u);
           if (override) {
@@ -157,7 +204,7 @@ export function emberBehavior(seed=15531) {
           }
           const pose=idle(segment.position,segment.yaw,segment.state,time,u);
           if(segment.bud)pose.interaction=warmBud(u,pose);
-          pose.meetingReady=!segment.bud;
+          pose.meetingReady=!segment.bud && (!roam || Math.abs(pose.x)<1.65 && Math.abs(pose.z)<.7);
           return pose;
         }
         cursor -= segment.duration;
